@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import './globals.css'
 import { ToastProvider } from '@/components/ui/toast'
-import { createClient } from '@/lib/supabase/server'
+import { createServiceClient } from '@/lib/supabase/server'
+import { buildThemeCss, DEFAULT_THEME_COLOR } from '@/lib/theme'
+import { ThemeApplier } from '@/components/layout/ThemeApplier'
 
 export const metadata: Metadata = {
   title: 'BLOCKBOARD — Minecraft Event Scoreboard',
@@ -9,22 +11,25 @@ export const metadata: Metadata = {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  let bgColor = '#1a0a0a'
+  let shellColor = DEFAULT_THEME_COLOR
   try {
-    const supabase = await createClient()
+    const supabase = createServiceClient()
     const { data: settings } = await supabase
       .from('settings')
       .select('background_color')
       .limit(1)
       .single()
-    if (settings?.background_color) bgColor = settings.background_color
+    if (settings?.background_color) shellColor = settings.background_color
   } catch {
     // settings table may not exist yet during initial setup
   }
 
+  const themeCss = buildThemeCss(shellColor)
+
   return (
-    <html lang="en" style={{ '--bg-base': bgColor } as React.CSSProperties}>
+    <html lang="en">
       <head>
+        <style dangerouslySetInnerHTML={{ __html: themeCss }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -33,6 +38,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body>
+        <ThemeApplier color={shellColor} />
         <ToastProvider>
           {children}
         </ToastProvider>

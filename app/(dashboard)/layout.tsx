@@ -20,6 +20,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   else if (/\/events\/[^/]+\/scores/.test(pathname)) title = 'Score Entry'
   else if (/\/events\/[^/]+/.test(pathname)) title = 'Event Detail'
   else if (pathname.startsWith('/events')) title = 'Events'
+  else if (pathname.startsWith('/scores')) title = 'Score Entry'
   else if (pathname.startsWith('/players')) title = 'Players'
   else if (pathname.startsWith('/admins')) title = 'Admin Management'
   else if (pathname.startsWith('/audit-log')) title = 'Audit Log'

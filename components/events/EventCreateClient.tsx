@@ -1,8 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { useToast } from '@/components/ui/toast'
 
@@ -153,97 +152,33 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
   async function handleSubmit() {
     setSubmitting(true)
     try {
-      const supabase = createClient()
+      const payload = {
+        name: name.trim(),
+        description: description.trim() || null,
+        bannerColor,
+        rounds,
+        fields,
+      }
 
       if (mode === 'edit' && eventId) {
-        // Update event
-        await supabase
-          .from('events')
-          .update({ name: name.trim(), description: description.trim() || null, banner_color: bannerColor })
-          .eq('id', eventId)
-
-        // Upsert rounds + criteria
-        for (let i = 0; i < rounds.length; i++) {
-          const r = rounds[i]
-          let roundId = r.id
-          if (roundId) {
-            await supabase.from('rounds').update({ name: r.name, order_index: i }).eq('id', roundId)
-          } else {
-            const { data: newRound } = await supabase
-              .from('rounds')
-              .insert({ event_id: eventId, name: r.name, order_index: i, is_enabled: false })
-              .select('id')
-              .single()
-            roundId = newRound?.id
-          }
-          if (!roundId) continue
-
-          for (let j = 0; j < r.criteria.length; j++) {
-            const c = r.criteria[j]
-            if (c.id) {
-              await supabase.from('scoring_criteria').update({ name: c.name, max_score: c.maxScore ? parseInt(c.maxScore) : null, order_index: j }).eq('id', c.id)
-            } else {
-              await supabase.from('scoring_criteria').insert({ round_id: roundId, name: c.name, max_score: c.maxScore ? parseInt(c.maxScore) : null, order_index: j })
-            }
-          }
-        }
-
-        // Upsert player field definitions
-        for (let i = 0; i < fields.length; i++) {
-          const f = fields[i]
-          if (f.id) {
-            await supabase.from('player_field_definitions').update({ field_name: f.fieldName, field_type: f.fieldType, is_required: f.isRequired, order_index: i }).eq('id', f.id)
-          } else {
-            await supabase.from('player_field_definitions').insert({ event_id: eventId, field_name: f.fieldName, field_type: f.fieldType, is_required: f.isRequired, order_index: i })
-          }
-        }
-
-        await fetch('/api/audit', {
-          method: 'POST',
+        const res = await fetch(`/api/events/${eventId}`, {
+          method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'UPDATE', targetType: 'event', targetId: eventId, details: `Updated event: ${name.trim()}` }),
+          body: JSON.stringify(payload),
         })
-
+        if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to update event')
         toast('Event updated!')
         router.push(`/events/${eventId}`)
       } else {
-        // Insert event
-        const { data: event, error: evErr } = await supabase
-          .from('events')
-          .insert({ name: name.trim(), description: description.trim() || null, banner_color: bannerColor, is_enabled: false, created_by: admin.id })
-          .select('id')
-          .single()
-
-        if (evErr || !event) throw new Error(evErr?.message ?? 'Failed to create event')
-
-        for (let i = 0; i < rounds.length; i++) {
-          const r = rounds[i]
-          const { data: round, error: rErr } = await supabase
-            .from('rounds')
-            .insert({ event_id: event.id, name: r.name, order_index: i, is_enabled: false })
-            .select('id')
-            .single()
-          if (rErr || !round) throw new Error('Failed to create round')
-
-          for (let j = 0; j < r.criteria.length; j++) {
-            const c = r.criteria[j]
-            await supabase.from('scoring_criteria').insert({ round_id: round.id, name: c.name, max_score: c.maxScore ? parseInt(c.maxScore) : null, order_index: j })
-          }
-        }
-
-        for (let i = 0; i < fields.length; i++) {
-          const f = fields[i]
-          await supabase.from('player_field_definitions').insert({ event_id: event.id, field_name: f.fieldName, field_type: f.fieldType, is_required: f.isRequired, order_index: i })
-        }
-
-        await fetch('/api/audit', {
+        const res = await fetch('/api/events', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'CREATE', targetType: 'event', targetId: event.id, details: `Created event: ${name.trim()}` }),
+          body: JSON.stringify(payload),
         })
-
+        if (!res.ok) throw new Error((await res.json()).error ?? 'Failed to create event')
+        const { id } = await res.json()
         toast('Event created successfully!')
-        router.push(`/events/${event.id}`)
+        router.push(`/events/${id}`)
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : `Failed to ${mode} event`, 'error')
@@ -262,13 +197,13 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
           { n: 3, label: 'Player Fields' },
           { n: 4, label: 'Review' },
         ].map((s, i, arr) => (
-          <>
-            <div key={s.n} className={`step${step === s.n ? ' active' : step > s.n ? ' done' : ''}`}>
+          <Fragment key={s.n}>
+            <div className={`step${step === s.n ? ' active' : step > s.n ? ' done' : ''}`}>
               <span className="num">{step > s.n ? '✓' : s.n}</span>
               <span className="lbl">{s.label}</span>
             </div>
             {i < arr.length - 1 && <div className={`bar${step > s.n ? ' done' : ''}`} />}
-          </>
+          </Fragment>
         ))}
       </div>
 

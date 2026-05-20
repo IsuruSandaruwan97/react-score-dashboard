@@ -1,16 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { authClient } from '@/lib/auth/client'
 import { Icon } from '@/components/ui/icons'
 import { useToast } from '@/components/ui/toast'
+import { THEMES, PRESET_COLORS, applyTheme } from '@/lib/theme'
 import type { Admin, Settings } from '@/types'
-
-const PRESET_COLORS = [
-  '#1a0a0a', '#0a1a1a', '#0a0a1a', '#1a0a1a',
-  '#0a1a0a', '#1a1208', '#08121a', '#1a1010',
-]
 
 interface Props { admin: Admin; settings: Settings | null }
 
@@ -76,26 +71,30 @@ export function SettingsClient({ admin, settings }: Props) {
 
 function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settings | null }) {
   const { toast } = useToast()
-  const [bgColor, setBgColor] = useState(settings?.background_color ?? '#1a0a0a')
+  const [bgColor, setBgColor] = useState(settings?.background_color ?? PRESET_COLORS[0])
   const [saving, setSaving] = useState(false)
+
+  function pickColor(c: string) {
+    setBgColor(c)
+    applyTheme(c)
+  }
 
   async function save() {
     setSaving(true)
-    const supabase = createClient()
-    const settingsId = settings?.id ?? '00000000-0000-0000-0000-000000000001'
-    await supabase
-      .from('settings')
-      .upsert({ id: settingsId, background_color: bgColor, updated_by: admin.id })
-
-    // Apply CSS variable live
-    document.documentElement.style.setProperty('--bg-base', bgColor)
-
-    await fetch('/api/audit', {
-      method: 'POST',
+    const res = await fetch('/api/settings', {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'UPDATE', targetType: 'settings', details: `Updated background color to ${bgColor}` }),
+      body: JSON.stringify({
+        settingsId: settings?.id,
+        background_color: bgColor,
+        details: `Updated background color to ${bgColor}`,
+      }),
     })
-
+    if (!res.ok) {
+      setSaving(false)
+      toast('Failed to save appearance', 'error')
+      return
+    }
     setSaving(false)
     toast('Appearance saved!')
   }
@@ -104,7 +103,7 @@ function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settin
     <div className="col" style={{ gap: 18 }}>
       <div>
         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Appearance</h3>
-        <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-3)' }}>Customize the look of your BLOCKBOARD instance.</p>
+        <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>Customize the look of your BLOCKBOARD instance.</p>
       </div>
 
       <div className="field" style={{ maxWidth: 400 }}>
@@ -113,21 +112,20 @@ function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settin
           {PRESET_COLORS.map(c => (
             <span
               key={c}
-              className={`swatch ${bgColor === c ? 'active' : ''}`}
-              style={{ background: c, cursor: 'pointer' }}
-              onClick={() => setBgColor(c)}
+              className={`swatch${bgColor === c ? ' active' : ''}`}
+              style={{ background: c }}
+              onClick={() => pickColor(c)}
             />
           ))}
         </div>
         <div className="row" style={{ gap: 10 }}>
           <span className="swatch" style={{ background: bgColor, cursor: 'default', border: '2px solid var(--border-strong)' }} />
           <input
-            className="input"
+            className="input mono"
             value={bgColor}
-            onChange={e => setBgColor(e.target.value)}
-            style={{ maxWidth: 160, fontFamily: 'var(--font-mono)' }}
+            onChange={e => { setBgColor(e.target.value); applyTheme(e.target.value) }}
+            style={{ maxWidth: 160 }}
           />
-          <input type="color" value={bgColor} onChange={e => setBgColor(e.target.value)} style={{ width: 44, height: 44, borderRadius: 12, border: 'none', cursor: 'pointer', background: 'none', padding: 0 }} />
         </div>
       </div>
 
@@ -141,10 +139,10 @@ function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settin
             <div style={{ position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px)', backgroundSize: '20px 20px' }} />
             <div style={{ position: 'relative' }}>
               <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.6)', letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 4 }}>Preview</div>
-              <div style={{ fontSize: 18, fontWeight: 800, color: 'white' }}>Your dashboard background</div>
-              <div className="row" style={{ gap: 8, marginTop: 12 }}>
+              <div style={{ fontSize: 20, fontWeight: 800, color: 'white' }}>This is how your dashboard background will look.</div>
+              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                 <span style={{ padding: '6px 12px', background: 'rgba(255,255,255,0.08)', borderRadius: 8, fontSize: 12, color: 'white' }}>Sample card</span>
-                <span style={{ padding: '6px 12px', background: 'var(--coral)', borderRadius: 8, fontSize: 12, color: 'white' }}>Active</span>
+                <span style={{ padding: '6px 12px', background: 'var(--coral)', borderRadius: 8, fontSize: 12, color: 'white' }}>Active state</span>
               </div>
             </div>
           </div>
@@ -168,18 +166,16 @@ function ScoreboardSection({ admin, settings }: { admin: Admin; settings: Settin
 
   async function save() {
     setSaving(true)
-    const supabase = createClient()
-    const settingsId = settings?.id ?? '00000000-0000-0000-0000-000000000001'
-    await supabase
-      .from('settings')
-      .upsert({ id: settingsId, scoreboard_count: topN, scoreboard_title: title, updated_by: admin.id })
-
-    await fetch('/api/audit', {
-      method: 'POST',
+    await fetch('/api/settings', {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'UPDATE', targetType: 'settings', details: `Updated scoreboard settings: count=${topN}, title="${title}"` }),
+      body: JSON.stringify({
+        settingsId: settings?.id,
+        scoreboard_count: topN,
+        scoreboard_title: title,
+        details: `Updated scoreboard settings: count=${topN}, title="${title}"`,
+      }),
     })
-
     setSaving(false)
     toast('Scoreboard settings saved!')
   }
@@ -230,12 +226,10 @@ function AccountSection({ admin }: { admin: Admin }) {
 
   async function save() {
     setSaving(true)
-    const supabase = createClient()
-    await supabase.from('user').update({ name: fullName.trim() }).eq('id', admin.id)
-    await fetch('/api/audit', {
-      method: 'POST',
+    await fetch('/api/profile', {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'UPDATE', targetType: 'admin', targetId: admin.id, details: `Updated account info for ${admin.email}` }),
+      body: JSON.stringify({ name: fullName.trim() }),
     })
     setSaving(false)
     toast('Account updated!')
@@ -283,6 +277,9 @@ function SecuritySection({ admin }: { admin: Admin }) {
   const [currentPwd, setCurrentPwd] = useState('')
   const [newPwd, setNewPwd] = useState('')
   const [confirmPwd, setConfirmPwd] = useState('')
+  const [showCurrentPwd, setShowCurrentPwd] = useState(false)
+  const [showNewPwd, setShowNewPwd] = useState(false)
+  const [showConfirmPwd, setShowConfirmPwd] = useState(false)
   const [saving, setSaving] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
 
@@ -338,23 +335,35 @@ function SecuritySection({ admin }: { admin: Admin }) {
       <div className="col" style={{ gap: 14, maxWidth: 400 }}>
         <div className="field">
           <label>Current Password <span className="req">*</span></label>
-          <input
-            className={`input${errors.current ? ' invalid' : ''}`}
-            type="password"
-            value={currentPwd}
-            onChange={e => setCurrentPwd(e.target.value)}
-          />
+          <div className="input-with-icon">
+            <Icon name="lock" size={16} />
+            <input
+              className={`input${errors.current ? ' invalid' : ''}`}
+              type={showCurrentPwd ? 'text' : 'password'}
+              value={currentPwd}
+              onChange={e => setCurrentPwd(e.target.value)}
+            />
+            <span className="tail" onClick={() => setShowCurrentPwd(!showCurrentPwd)} role="button">
+              <Icon name={showCurrentPwd ? 'eyeOff' : 'eye'} size={16} />
+            </span>
+          </div>
           {errors.current && <span className="err">{errors.current}</span>}
         </div>
 
         <div className="field">
           <label>New Password <span className="req">*</span></label>
-          <input
-            className={`input${errors.new ? ' invalid' : ''}`}
-            type="password"
-            value={newPwd}
-            onChange={e => setNewPwd(e.target.value)}
-          />
+          <div className="input-with-icon">
+            <Icon name="lock" size={16} />
+            <input
+              className={`input${errors.new ? ' invalid' : ''}`}
+              type={showNewPwd ? 'text' : 'password'}
+              value={newPwd}
+              onChange={e => setNewPwd(e.target.value)}
+            />
+            <span className="tail" onClick={() => setShowNewPwd(!showNewPwd)} role="button">
+              <Icon name={showNewPwd ? 'eyeOff' : 'eye'} size={16} />
+            </span>
+          </div>
           {newPwd && (
             <div>
               <div className="progress" style={{ marginTop: 6 }}>
@@ -368,12 +377,18 @@ function SecuritySection({ admin }: { admin: Admin }) {
 
         <div className="field">
           <label>Confirm New Password <span className="req">*</span></label>
-          <input
-            className={`input${errors.confirm ? ' invalid' : ''}`}
-            type="password"
-            value={confirmPwd}
-            onChange={e => setConfirmPwd(e.target.value)}
-          />
+          <div className="input-with-icon">
+            <Icon name="lock" size={16} />
+            <input
+              className={`input${errors.confirm ? ' invalid' : ''}`}
+              type={showConfirmPwd ? 'text' : 'password'}
+              value={confirmPwd}
+              onChange={e => setConfirmPwd(e.target.value)}
+            />
+            <span className="tail" onClick={() => setShowConfirmPwd(!showConfirmPwd)} role="button">
+              <Icon name={showConfirmPwd ? 'eyeOff' : 'eye'} size={16} />
+            </span>
+          </div>
           {errors.confirm && <span className="err">{errors.confirm}</span>}
         </div>
 

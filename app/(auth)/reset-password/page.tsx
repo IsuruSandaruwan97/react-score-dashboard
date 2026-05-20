@@ -153,6 +153,9 @@ function ResetPasswordForm() {
               onChange={e => setConfirm(e.target.value)}
               autoComplete="new-password"
             />
+            <span className="tail" onClick={() => setShowPwd(!showPwd)} role="button">
+              <Icon name={showPwd ? 'eyeOff' : 'eye'} size={16} />
+            </span>
           </div>
           {errors.confirm && <span className="err">{errors.confirm}</span>}
         </div>

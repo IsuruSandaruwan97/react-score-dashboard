@@ -36,17 +36,17 @@ export function useRealtimeScores({
 
   const updateScore = useCallback(
     async (playerId: string, criterionId: string, score: number, updatedBy: string) => {
-      const supabase = createClient()
-      await supabase.from('scores').upsert(
-        {
+      await fetch('/api/scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           player_id: playerId,
           criterion_id: criterionId,
           score,
           updated_by: updatedBy,
           updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'player_id,criterion_id' }
-      )
+        }),
+      })
 
       setScores(prev => ({ ...prev, [`${playerId}:${criterionId}`]: score }))
 

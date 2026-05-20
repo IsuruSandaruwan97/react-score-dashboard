@@ -9,7 +9,7 @@ const NAV_ITEMS = [
   { id: 'home', label: 'Dashboard', icon: 'home', href: '/dashboard' },
   { id: 'events', label: 'Events', icon: 'events', href: '/events' },
   { id: 'players', label: 'Players', icon: 'players', href: '/players' },
-  { id: 'scores', label: 'Scores', icon: 'scores', href: '/events' },
+  { id: 'scores', label: 'Scores', icon: 'scores', href: '/scores' },
   { id: 'admins', label: 'Admins', icon: 'admins', href: '/admins', superOnly: true },
   { id: 'audit', label: 'Audit Log', icon: 'audit', href: '/audit-log' },
   { id: 'settings', label: 'Settings', icon: 'settings', href: '/settings' },
@@ -25,6 +25,7 @@ export function Sidebar({ admin, onLogout }: SidebarProps) {
 
   function isActive(href: string) {
     if (href === '/dashboard') return pathname === '/dashboard'
+    if (href === '/events') return pathname.startsWith('/events') && !pathname.includes('/scores')
     return pathname.startsWith(href)
   }
 

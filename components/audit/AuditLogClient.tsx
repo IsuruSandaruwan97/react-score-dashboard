@@ -1,14 +1,14 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { Fragment } from 'react'
 import { Icon } from '@/components/ui/icons'
 import { Badge, ActionTag } from '@/components/ui/badge'
 import { Pagination } from '@/components/ui/pagination'
 import { TableSkeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
 import { getInitials, getAvatarColor } from '@/lib/utils'
-import { format, startOfDay, endOfDay, startOfWeek } from 'date-fns'
+import { format } from 'date-fns'
 import * as XLSX from 'xlsx'
 
 type AuditAction = 'LOGIN' | 'LOGOUT' | 'CREATE' | 'UPDATE' | 'DELETE' | 'ENABLE' | 'DISABLE' | 'UPLOAD' | 'EXPORT'
@@ -19,7 +19,7 @@ interface AuditLog {
   details: string; ip_address: string | null; created_at: string
 }
 
-const PAGE_SIZE = 50
+const PAGE_SIZE = 10
 const ACTION_OPTIONS = ['', 'LOGIN', 'LOGOUT', 'CREATE', 'UPDATE', 'DELETE', 'ENABLE', 'DISABLE', 'UPLOAD', 'EXPORT']
 
 export function AuditLogClient({ admin }: { admin: { id: string; role: string; name: string } }) {
@@ -28,8 +28,8 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
-  const [actionFilter, setActionFilter] = useState('')
-  const [roleFilter, setRoleFilter] = useState('')
+  const [actionFilter, setActionFilter] = useState('all')
+  const [roleFilter, setRoleFilter] = useState('all')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
   const [loading, setLoading] = useState(true)
@@ -43,50 +43,40 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
 
   const fetchLogs = useCallback(async () => {
     setLoading(true)
-    const supabase = createClient()
-    const from = (page - 1) * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
-    let query = supabase
-      .from('audit_logs')
-      .select('*', { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(from, to)
-    if (search) query = query.or(`details.ilike.%${search}%,admin_name.ilike.%${search}%`)
-    if (actionFilter) query = query.eq('action', actionFilter)
-    if (roleFilter) query = query.eq('admin_role', roleFilter)
-    if (startDate) query = query.gte('created_at', new Date(startDate).toISOString())
-    if (endDate) query = query.lte('created_at', endOfDay(new Date(endDate)).toISOString())
-    const { data, count } = await query
-    setLogs(data ?? [])
-    setTotal(count ?? 0)
-    setLoading(false)
-  }, [page, search, actionFilter, roleFilter, startDate, endDate])
+    try {
+      const q = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        includeStats: '1',
+      })
+      if (search.trim()) q.set('search', search.trim())
+      if (actionFilter !== 'all') q.set('action', actionFilter)
+      if (roleFilter !== 'all') q.set('role', roleFilter)
+      if (startDate) q.set('startDate', startDate)
+      if (endDate) q.set('endDate', endDate)
 
-  const fetchStats = useCallback(async () => {
-    const supabase = createClient()
-    const todayStart = startOfDay(new Date()).toISOString()
-    const weekStart = startOfWeek(new Date()).toISOString()
-    const [{ count: tc }, { count: wc }, { data: all }] = await Promise.all([
-      supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', todayStart),
-      supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', weekStart),
-      supabase.from('audit_logs').select('action'),
-    ])
-    setTodayCount(tc ?? 0)
-    setWeekCount(wc ?? 0)
-    const counts: Record<string, number> = {}
-    for (const row of (all ?? [])) {
-      counts[row.action] = (counts[row.action] ?? 0) + 1
+      const res = await fetch(`/api/audit?${q.toString()}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load audit logs')
+
+      setLogs((json.logs ?? []) as AuditLog[])
+      setTotal((json.total ?? 0) as number)
+      setTodayCount((json.todayCount ?? 0) as number)
+      setWeekCount((json.weekCount ?? 0) as number)
+      setActionCounts((json.actionCounts ?? {}) as Record<string, number>)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to load audit logs', 'error')
+    } finally {
+      setLoading(false)
     }
-    setActionCounts(counts)
-  }, [])
+  }, [page, search, actionFilter, roleFilter, startDate, endDate, toast])
 
   useEffect(() => { fetchLogs() }, [fetchLogs])
-  useEffect(() => { fetchStats() }, [fetchStats])
   useEffect(() => { setPage(1) }, [search, actionFilter, roleFilter, startDate, endDate])
 
-  const hasFilters = search || actionFilter || roleFilter || startDate || endDate
+  const hasFilters = search || actionFilter !== 'all' || roleFilter !== 'all' || startDate || endDate
   function clearFilters() {
-    setSearch(''); setActionFilter(''); setRoleFilter(''); setStartDate(''); setEndDate('')
+    setSearch(''); setActionFilter('all'); setRoleFilter('all'); setStartDate(''); setEndDate('')
   }
 
   function exportLog() {
@@ -113,30 +103,47 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
     <div className="bb-grid-aside-r">
       <div className="col" style={{ gap: 18 }}>
         {/* Filters */}
-        <div className="col" style={{ gap: 10 }}>
+        <div className="bb-card tight" style={{ padding: 14 }}>
           <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-            <div className="bb-search" style={{ flex: 1, minWidth: 200 }}>
+            <div className="bb-search" style={{ padding: '8px 14px', maxWidth: 'none', flex: 1, minWidth: 220 }}>
               <Icon name="search" size={16} />
-              <input placeholder="Search by user or details..." value={search} onChange={e => setSearch(e.target.value)} />
+              <input placeholder="Search user or action..." value={search} onChange={e => setSearch(e.target.value)} />
             </div>
             <select className="select" value={actionFilter} onChange={e => setActionFilter(e.target.value)} style={{ width: 160 }}>
-              <option value="">All Actions</option>
+              <option value="all">All Actions</option>
               {ACTION_OPTIONS.filter(Boolean).map(a => <option key={a} value={a}>{a}</option>)}
             </select>
             <select className="select" value={roleFilter} onChange={e => setRoleFilter(e.target.value)} style={{ width: 160 }}>
-              <option value="">All Roles</option>
+              <option value="all">All Roles</option>
               <option value="super_admin">Super Admin</option>
               <option value="admin">Admin</option>
             </select>
-          </div>
-          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
-            <input className="input" type="date" value={startDate} onChange={e => setStartDate(e.target.value)} style={{ width: 160 }} />
-            <input className="input" type="date" value={endDate} onChange={e => setEndDate(e.target.value)} style={{ width: 160 }} />
+            <input
+              className="input"
+              type={startDate ? 'date' : 'text'}
+              placeholder="Start date"
+              value={startDate}
+              onChange={e => setStartDate(e.target.value)}
+              onFocus={e => { e.currentTarget.type = 'date' }}
+              onBlur={e => { if (!e.currentTarget.value) e.currentTarget.type = 'text' }}
+              style={{ width: 130 }}
+            />
+            <input
+              className="input"
+              type={endDate ? 'date' : 'text'}
+              placeholder="End date"
+              value={endDate}
+              onChange={e => setEndDate(e.target.value)}
+              onFocus={e => { e.currentTarget.type = 'date' }}
+              onBlur={e => { if (!e.currentTarget.value) e.currentTarget.type = 'text' }}
+              style={{ width: 130 }}
+            />
+            <div className="spacer" />
             {hasFilters && (
               <button className="btn ghost sm" onClick={clearFilters}>Clear Filters</button>
             )}
             {isSuperAdmin && (
-              <button className="btn sm ghost" style={{ marginLeft: 'auto' }} onClick={exportLog}>
+              <button className="btn sm ghost" onClick={exportLog}>
                 <Icon name="download" size={14} /> Export Log
               </button>
             )}
@@ -161,8 +168,8 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
                 {logs.length === 0 ? (
                   <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>No log entries found.</td></tr>
                 ) : logs.map(log => (
-                  <>
-                    <tr key={log.id} style={{ cursor: 'pointer', background: expandedId === log.id ? 'rgba(255,255,255,0.03)' : undefined }} onClick={() => setExpandedId(expandedId === log.id ? null : log.id)}>
+                  <Fragment key={log.id}>
+                    <tr style={{ cursor: 'pointer', background: expandedId === log.id ? 'rgba(255,255,255,0.03)' : undefined }} onClick={() => setExpandedId(expandedId === log.id ? null : log.id)}>
                       <td className="mono">{format(new Date(log.created_at), 'MMM d, yyyy HH:mm:ss')}</td>
                       <td>
                         <div className="row" style={{ gap: 8 }}>
@@ -180,7 +187,7 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
                       <td className="mono muted">{log.ip_address ?? '—'}</td>
                     </tr>
                     {expandedId === log.id && (
-                      <tr key={`${log.id}-expand`} style={{ background: 'var(--surface-soft)' }}>
+                      <tr style={{ background: 'var(--surface-soft)' }}>
                         <td colSpan={6} style={{ padding: '12px 16px', fontSize: 12, color: 'var(--text-3)' }}>
                           <b>Target:</b> {log.target_type ?? '—'} {log.target_id ? `(${log.target_id})` : ''} &nbsp;|&nbsp;
                           <b>Admin ID:</b> {log.admin_id ?? 'N/A'} &nbsp;|&nbsp;
@@ -188,7 +195,7 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
                         </td>
                       </tr>
                     )}
-                  </>
+                  </Fragment>
                 ))}
               </tbody>
             )}

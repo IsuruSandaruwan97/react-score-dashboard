@@ -54,33 +54,25 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
 
   const fetchPlayers = useCallback(async () => {
     setLoading(true)
-    const supabase = createClient()
-    const from = (page - 1) * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
-
-    const { data, count } = await supabase
-      .from('players')
-      .select('id, field_values, created_at', { count: 'exact' })
-      .eq('event_id', event.id)
-      .order('created_at', { ascending: true })
-      .range(from, to)
-
-    setPlayers(data ?? [])
-    setTotal(count ?? 0)
-
-    // Load scores for this page
-    if (data && data.length > 0 && criteria.length > 0) {
-      const playerIds = data.map(p => p.id)
-      const criterionIds = criteria.map(c => c.id)
-      const { data: scoreData } = await supabase
-        .from('scores')
-        .select('player_id, criterion_id, score')
-        .in('player_id', playerIds)
-        .in('criterion_id', criterionIds)
+    try {
+      const q = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        eventId: event.id,
+      })
+      const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load players')
+      setPlayers((json.players ?? []) as PlayerRow[])
+      setTotal((json.total ?? 0) as number)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to load players', 'error')
+      setPlayers([])
+      setTotal(0)
+    } finally {
+      setLoading(false)
     }
-
-    setLoading(false)
-  }, [event.id, page, criteria.length, activeRoundId])
+  }, [event.id, page, toast])
 
   useEffect(() => { fetchPlayers() }, [fetchPlayers])
   useEffect(() => { setPage(1) }, [activeRoundId])

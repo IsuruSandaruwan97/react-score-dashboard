@@ -132,13 +132,16 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
       editing_criterion_id: criterionId,
     } satisfies ScorePresenceState)
     // DB upsert (fire-and-forget)
-    const supabase = createClient()
-    supabase.from('score_locks').upsert({
-      player_id: playerId,
-      criterion_id: criterionId,
-      locked_by: currentAdmin.id,
-      locked_by_name: currentAdmin.name,
-    }).then(() => {}).catch(() => {})
+    fetch('/api/score-locks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        player_id: playerId,
+        criterion_id: criterionId,
+        locked_by: currentAdmin.id,
+        locked_by_name: currentAdmin.name,
+      }),
+    }).catch(() => {})
   }, [currentAdmin.id, currentAdmin.name])
 
   const clearEditing = useCallback(async () => {
@@ -152,14 +155,14 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
     } satisfies ScorePresenceState)
     // DB delete (fire-and-forget)
     if (editing) {
-      const supabase = createClient()
-      supabase
-        .from('score_locks')
-        .delete()
-        .eq('player_id', editing.playerId)
-        .eq('criterion_id', editing.criterionId)
-        .eq('locked_by', currentAdmin.id)
-        .then(() => {}).catch(() => {})
+      fetch('/api/score-locks', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          player_id: editing.playerId,
+          criterion_id: editing.criterionId,
+        }),
+      }).catch(() => {})
     }
   }, [currentAdmin.id, currentAdmin.name])
 

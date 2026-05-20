@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Toggle } from '@/components/ui/toggle'
@@ -33,6 +32,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
   const [addErrors, setAddErrors] = useState<Record<string, string>>({})
   const [addLoading, setAddLoading] = useState(false)
   const [showAddPwd, setShowAddPwd] = useState(false)
+  const [showAddPwd2, setShowAddPwd2] = useState(false)
 
   // Edit modal
   const [editOpen, setEditOpen] = useState(false)
@@ -42,9 +42,12 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
   const [editPwd, setEditPwd] = useState('')
   const [editPwd2, setEditPwd2] = useState('')
   const [editLoading, setEditLoading] = useState(false)
+  const [showEditPwd, setShowEditPwd] = useState(false)
 
   // Disable confirm
   const [disableTarget, setDisableTarget] = useState<Admin | null>(null)
+  const [disableLoading, setDisableLoading] = useState(false)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
 
   // Stats
   const [activeCount, setActiveCount] = useState(0)
@@ -53,65 +56,54 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
 
   const fetchAdmins = useCallback(async () => {
     setLoading(true)
-    const supabase = createClient()
-    const from = (page - 1) * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
-    let query = supabase
-      .from('user')
-      .select('*', { count: 'exact' })
-      .order('createdAt', { ascending: false })
-      .range(from, to)
-    if (search) {
-      query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%`)
-    }
-    const { data, count } = await query
-    setAdmins(data ?? [])
-    setTotal(count ?? 0)
-    setLoading(false)
-  }, [page, search])
+    try {
+      const q = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      })
+      if (search.trim()) q.set('search', search.trim())
 
-  const fetchStats = useCallback(async () => {
-    const supabase = createClient()
-    const [{ count: ac }, { count: dc }, { data: recent }] = await Promise.all([
-      supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
-      supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', false),
-      supabase.from('user').select('*').order('last_active_at', { ascending: false }).limit(5),
-    ])
-    setActiveCount(ac ?? 0)
-    setDisabledCount(dc ?? 0)
-    setRecentlyActive(recent ?? [])
-  }, [])
+      const res = await fetch(`/api/admins?${q.toString()}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load admins')
+
+      setAdmins((json.admins ?? []) as Admin[])
+      setTotal((json.total ?? 0) as number)
+      setActiveCount((json.activeCount ?? 0) as number)
+      setDisabledCount((json.disabledCount ?? 0) as number)
+      setRecentlyActive((json.recentlyActive ?? []) as Admin[])
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to load admins', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }, [page, search, toast])
 
   useEffect(() => { fetchAdmins() }, [fetchAdmins])
-  useEffect(() => { fetchStats() }, [fetchStats])
   useEffect(() => { setPage(1) }, [search])
 
   async function handleToggle(admin: Admin) {
     if (admin.is_active) {
       setDisableTarget(admin)
     } else {
+      setTogglingId(admin.id)
       await setActive(admin, true)
+      setTogglingId(null)
     }
   }
 
   async function setActive(admin: Admin, active: boolean) {
-    const supabase = createClient()
-    const { error } = await supabase.from('user').update({ is_active: active }).eq('id', admin.id)
-    if (error) { toast('Failed to update admin', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    if (!active) setDisableLoading(true)
+    const res = await fetch(`/api/admins/${admin.id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: active ? 'ENABLE' : 'DISABLE',
-        targetType: 'admin',
-        targetId: admin.id,
-        details: `${active ? 'Enabled' : 'Disabled'} admin: ${admin.name}`,
-      }),
+      body: JSON.stringify({ is_active: active, targetName: admin.name }),
     })
+    setDisableLoading(false)
+    if (!res.ok) { toast('Failed to update admin', 'error'); return }
     toast(`Admin ${active ? 'enabled' : 'disabled'}`)
     setDisableTarget(null)
     fetchAdmins()
-    fetchStats()
   }
 
   function openEdit(admin: Admin) {
@@ -145,7 +137,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
       toast(`Admin account created for ${addName.trim()}!`)
       setAddOpen(false)
       setAddName(''); setAddEmail(''); setAddPwd(''); setAddPwd2('')
-      fetchAdmins(); fetchStats()
+      fetchAdmins()
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed', 'error')
     } finally {
@@ -161,18 +153,12 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
     }
     setEditLoading(true)
     try {
-      const supabase = createClient()
-      await supabase.from('user').update({ name: editName.trim() }).eq('id', editAdmin.id)
-      await fetch('/api/audit', {
-        method: 'POST',
+      const res = await fetch(`/api/admins/${editAdmin.id}`, {
+        method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'UPDATE',
-          targetType: 'admin',
-          targetId: editAdmin.id,
-          details: editResetPwd ? `Reset password for admin: ${editAdmin.name}` : `Updated admin: ${editAdmin.name}`,
-        }),
+        body: JSON.stringify({ name: editName.trim(), targetName: editAdmin.name }),
       })
+      if (!res.ok) throw new Error('Failed to update admin')
       toast('Admin updated!')
       setEditOpen(false)
       fetchAdmins()
@@ -231,7 +217,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
                     <td className="muted">{new Date(a.createdAt).toLocaleDateString()}</td>
                     <td>
                       <div className="row" style={{ gap: 8 }}>
-                        <Toggle checked={a.is_active} onChange={() => handleToggle(a)} />
+                        <Toggle checked={a.is_active} onChange={() => handleToggle(a)} disabled={togglingId === a.id} />
                         <button className="btn sm ghost" onClick={() => openEdit(a)}><Icon name="edit" size={14} /></button>
                       </div>
                     </td>
@@ -302,7 +288,11 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
           </div>
           <div className="field">
             <label>Confirm Password <span className="req">*</span></label>
-            <input className={`input${addErrors.pwd2 ? ' invalid' : ''}`} type="password" value={addPwd2} onChange={e => setAddPwd2(e.target.value)} />
+            <div className="input-with-icon">
+              <Icon name="lock" size={16} />
+              <input className={`input${addErrors.pwd2 ? ' invalid' : ''}`} type={showAddPwd2 ? 'text' : 'password'} value={addPwd2} onChange={e => setAddPwd2(e.target.value)} />
+              <span className="tail" onClick={() => setShowAddPwd2(!showAddPwd2)} role="button"><Icon name={showAddPwd2 ? 'eyeOff' : 'eye'} size={16} /></span>
+            </div>
             {addErrors.pwd2 && <span className="err">{addErrors.pwd2}</span>}
           </div>
         </div>
@@ -333,11 +323,19 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
             <>
               <div className="field">
                 <label>New Password</label>
-                <input className="input" type="password" value={editPwd} onChange={e => setEditPwd(e.target.value)} />
+                <div className="input-with-icon">
+                  <Icon name="lock" size={16} />
+                  <input className="input" type={showEditPwd ? 'text' : 'password'} value={editPwd} onChange={e => setEditPwd(e.target.value)} />
+                  <span className="tail" onClick={() => setShowEditPwd(!showEditPwd)} role="button"><Icon name={showEditPwd ? 'eyeOff' : 'eye'} size={16} /></span>
+                </div>
               </div>
               <div className="field">
                 <label>Confirm Password</label>
-                <input className="input" type="password" value={editPwd2} onChange={e => setEditPwd2(e.target.value)} />
+                <div className="input-with-icon">
+                  <Icon name="lock" size={16} />
+                  <input className="input" type={showEditPwd ? 'text' : 'password'} value={editPwd2} onChange={e => setEditPwd2(e.target.value)} />
+                  <span className="tail" onClick={() => setShowEditPwd(!showEditPwd)} role="button"><Icon name={showEditPwd ? 'eyeOff' : 'eye'} size={16} /></span>
+                </div>
               </div>
             </>
           )}
@@ -353,6 +351,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
         message={`Are you sure you want to disable ${disableTarget?.name}? They will not be able to log in.`}
         confirmLabel="Disable Admin"
         danger
+        loading={disableLoading}
       />
     </div>
   )

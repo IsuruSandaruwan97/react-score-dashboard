@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Toggle } from '@/components/ui/toggle'
@@ -43,56 +42,36 @@ export function EventsClient({ admin }: { admin: Admin }) {
   const [statusFilter, setStatusFilter] = useState('all')
   const [loading, setLoading] = useState(true)
   const [stats, setStats] = useState<Stats | null>(null)
+  const [togglingId, setTogglingId] = useState<string | null>(null)
 
   const isSuperAdmin = admin.role === 'super_admin'
 
   const fetchEvents = useCallback(async () => {
     setLoading(true)
-    const supabase = createClient()
-    const from = (page - 1) * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
+    try {
+      const q = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        status: statusFilter,
+        includeStats: '1',
+      })
+      if (search.trim()) q.set('search', search.trim())
 
-    let query = supabase
-      .from('events')
-      .select('id, name, description, banner_color, is_enabled, created_at, rounds:rounds(count), players:players(count)', { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(from, to)
+      const res = await fetch(`/api/events?${q.toString()}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load events')
 
-    if (!isSuperAdmin) query = query.eq('is_enabled', true)
-    if (search) query = query.ilike('name', `%${search}%`)
-    if (statusFilter === 'active') query = query.eq('is_enabled', true)
-    else if (statusFilter === 'disabled') query = query.eq('is_enabled', false)
-
-    const { data, count } = await query
-    setEvents((data ?? []) as EventRow[])
-    setTotal(count ?? 0)
-    setLoading(false)
-  }, [page, search, statusFilter, isSuperAdmin])
-
-  const fetchStats = useCallback(async () => {
-    const supabase = createClient()
-    const [
-      { count: total },
-      { count: active },
-      { count: totalRounds },
-      { count: totalPlayers },
-    ] = await Promise.all([
-      supabase.from('events').select('*', { count: 'exact', head: true }),
-      supabase.from('events').select('*', { count: 'exact', head: true }).eq('is_enabled', true),
-      supabase.from('rounds').select('*', { count: 'exact', head: true }),
-      supabase.from('players').select('*', { count: 'exact', head: true }),
-    ])
-    setStats({
-      total: total ?? 0,
-      active: active ?? 0,
-      disabled: (total ?? 0) - (active ?? 0),
-      totalRounds: totalRounds ?? 0,
-      totalPlayers: totalPlayers ?? 0,
-    })
-  }, [])
+      setEvents((json.events ?? []) as EventRow[])
+      setTotal((json.total ?? 0) as number)
+      setStats((json.stats ?? null) as Stats | null)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to load events', 'error')
+    } finally {
+      setLoading(false)
+    }
+  }, [page, search, statusFilter, toast])
 
   useEffect(() => { fetchEvents() }, [fetchEvents])
-  useEffect(() => { fetchStats() }, [fetchStats])
 
   // Debounce search
   useEffect(() => {
@@ -100,28 +79,17 @@ export function EventsClient({ admin }: { admin: Admin }) {
   }, [search, statusFilter])
 
   async function toggleEvent(id: string, current: boolean) {
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('events')
-      .update({ is_enabled: !current })
-      .eq('id', id)
-    if (error) { toast('Failed to update event', 'error'); return }
-
-    // Log action
-    await fetch('/api/audit', {
-      method: 'POST',
+    setTogglingId(id)
+    const eventName = events.find(e => e.id === id)?.name ?? ''
+    const res = await fetch(`/api/events/${id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: current ? 'DISABLE' : 'ENABLE',
-        targetType: 'event',
-        targetId: id,
-        details: `${current ? 'Disabled' : 'Enabled'} event: ${events.find(e => e.id === id)?.name}`,
-      }),
+      body: JSON.stringify({ is_enabled: !current, name: eventName }),
     })
-
+    setTogglingId(null)
+    if (!res.ok) { toast('Failed to update event', 'error'); return }
     toast(`Event ${current ? 'disabled' : 'enabled'}`)
     fetchEvents()
-    fetchStats()
   }
 
   return (
@@ -205,6 +173,7 @@ export function EventsClient({ admin }: { admin: Admin }) {
                       <Toggle
                         checked={event.is_enabled}
                         onChange={() => toggleEvent(event.id, event.is_enabled)}
+                        disabled={togglingId === event.id}
                       />
                     )}
                   </div>

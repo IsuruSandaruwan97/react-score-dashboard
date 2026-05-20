@@ -76,55 +76,47 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
 
   // Fetch field definitions
   useEffect(() => {
-    const supabase = createClient()
-    supabase
-      .from('player_field_definitions')
-      .select('*')
-      .eq('event_id', event.id)
-      .order('order_index')
-      .then(({ data }) => {
-        setFieldDefs(data ?? [])
+    fetch(`/api/events/${event.id}/player-fields`, { cache: 'no-store' })
+      .then(async res => {
+        const json = await res.json()
+        if (!res.ok) throw new Error(json.error ?? 'Failed to load player fields')
+        const defs = (json.fields ?? []) as FieldDef[]
+        setFieldDefs(defs)
         const init: Record<string, string> = {}
-        for (const f of data ?? []) init[f.field_name] = ''
+        for (const f of defs) init[f.field_name] = ''
         setAddFieldValues(init)
+      })
+      .catch(err => {
+        toast(err instanceof Error ? err.message : 'Failed to load player fields', 'error')
+        setFieldDefs([])
       })
   }, [event.id])
 
   // Fetch players
   const fetchPlayers = useCallback(async () => {
     setPlayersLoading(true)
-    const supabase = createClient()
-    const from = (playerPage - 1) * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
+    try {
+      const q = new URLSearchParams({
+        page: String(playerPage),
+        pageSize: String(PAGE_SIZE),
+        eventId: event.id,
+      })
+      if (playerSearch.trim()) q.set('search', playerSearch.trim())
 
-    let query = supabase
-      .from('players')
-      .select('id, field_values, added_by, created_at', { count: 'exact' })
-      .eq('event_id', event.id)
-      .order('created_at', { ascending: false })
-      .range(from, to)
+      const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load players')
 
-    if (playerSearch) {
-      query = query.ilike('field_values::text', `%${playerSearch}%`)
+      setPlayers((json.players ?? []) as PlayerRow[])
+      setPlayerTotal((json.total ?? 0) as number)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to load players', 'error')
+      setPlayers([])
+      setPlayerTotal(0)
+    } finally {
+      setPlayersLoading(false)
     }
-
-    const { data, count } = await query
-
-    // Fetch adder names
-    const adderIds = [...new Set((data ?? []).map(p => p.added_by))]
-    let adderMap: Record<string, string> = {}
-    if (adderIds.length > 0) {
-      const { data: admins } = await supabase
-        .from('user')
-        .select('id, name')
-        .in('id', adderIds)
-      for (const a of admins ?? []) adderMap[a.id] = a.name
-    }
-
-    setPlayers((data ?? []).map(p => ({ ...p, adder_name: adderMap[p.added_by] ?? 'Unknown' })))
-    setPlayerTotal(count ?? 0)
-    setPlayersLoading(false)
-  }, [event.id, playerPage, playerSearch])
+  }, [event.id, playerPage, playerSearch, toast])
 
   useEffect(() => {
     if (tab === 'players') fetchPlayers()
@@ -151,39 +143,25 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
   }, [])
 
   async function toggleEvent() {
-    const supabase = createClient()
     const newVal = !event.is_enabled
-    const { error } = await supabase.from('events').update({ is_enabled: newVal }).eq('id', event.id)
-    if (error) { toast('Failed to update event', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    const res = await fetch(`/api/events/${event.id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: newVal ? 'ENABLE' : 'DISABLE',
-        targetType: 'event',
-        targetId: event.id,
-        details: `${newVal ? 'Enabled' : 'Disabled'} event: ${event.name}`,
-      }),
+      body: JSON.stringify({ is_enabled: newVal, name: event.name }),
     })
+    if (!res.ok) { toast('Failed to update event', 'error'); return }
     setEvent(prev => ({ ...prev, is_enabled: newVal }))
     toast(`Event ${newVal ? 'enabled' : 'disabled'}`)
   }
 
   async function toggleRound(round: Round) {
-    const supabase = createClient()
     const newVal = !round.is_enabled
-    const { error } = await supabase.from('rounds').update({ is_enabled: newVal }).eq('id', round.id)
-    if (error) { toast('Failed to update round', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    const res = await fetch(`/api/rounds/${round.id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: newVal ? 'ENABLE' : 'DISABLE',
-        targetType: 'round',
-        targetId: round.id,
-        details: `${newVal ? 'Enabled' : 'Disabled'} round: ${round.name} in event: ${event.name}`,
-      }),
+      body: JSON.stringify({ is_enabled: newVal, name: round.name, eventName: event.name }),
     })
+    if (!res.ok) { toast('Failed to update round', 'error'); return }
     setEvent(prev => ({
       ...prev,
       rounds: prev.rounds.map(r => r.id === round.id ? { ...r, is_enabled: newVal } : r),
@@ -201,23 +179,12 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
     if (Object.keys(errs).length > 0) { setAddErrors(errs); return }
 
     setAddLoading(true)
-    const supabase = createClient()
-    const { error } = await supabase.from('players').insert({
-      event_id: event.id,
-      field_values: addFieldValues,
-      added_by: admin.id,
-    })
-    if (error) { toast('Failed to add player', 'error'); setAddLoading(false); return }
-
-    await fetch('/api/audit', {
+    const res = await fetch('/api/players', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'CREATE',
-        targetType: 'player',
-        details: `Added player to event: ${event.name}`,
-      }),
+      body: JSON.stringify({ eventId: event.id, fieldValues: addFieldValues, eventName: event.name }),
     })
+    if (!res.ok) { toast('Failed to add player', 'error'); setAddLoading(false); return }
 
     toast('Player added!')
     setShowAddPlayer(false)
@@ -229,22 +196,12 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
 
   async function handleEditPlayer() {
     if (!editPlayer) return
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('players')
-      .update({ field_values: editFieldValues })
-      .eq('id', editPlayer.id)
-    if (error) { toast('Failed to update player', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    const res = await fetch(`/api/players/${editPlayer.id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'UPDATE',
-        targetType: 'player',
-        targetId: editPlayer.id,
-        details: `Updated player in event: ${event.name}`,
-      }),
+      body: JSON.stringify({ fieldValues: editFieldValues, eventName: event.name }),
     })
+    if (!res.ok) { toast('Failed to update player', 'error'); return }
     toast('Player updated!')
     setEditPlayer(null)
     fetchPlayers()
@@ -252,19 +209,12 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
 
   async function handleDeletePlayer() {
     if (!deleteTarget) return
-    const supabase = createClient()
-    const { error } = await supabase.from('players').delete().eq('id', deleteTarget.id)
-    if (error) { toast('Failed to delete player', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    const res = await fetch(`/api/players/${deleteTarget.id}`, {
+      method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action: 'DELETE',
-        targetType: 'player',
-        targetId: deleteTarget.id,
-        details: `Deleted player from event: ${event.name}`,
-      }),
+      body: JSON.stringify({ eventName: event.name }),
     })
+    if (!res.ok) { toast('Failed to delete player', 'error'); return }
     toast('Player deleted')
     setDeleteTarget(null)
     fetchPlayers()
@@ -279,31 +229,21 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
       const ws = wb.Sheets[wb.SheetNames[0]]
       const rows = XLSX.utils.sheet_to_json<Record<string, string>>(ws)
 
-      const supabase = createClient()
-      let count = 0
-      for (const row of rows) {
+      const players = rows.map(row => {
         const fieldValues: Record<string, string | number> = {}
         for (const fd of fieldDefs) {
           const val = row[fd.field_name] ?? ''
           fieldValues[fd.field_name] = fd.field_type === 'number' ? (Number(val) || 0) : String(val)
         }
-        const { error } = await supabase.from('players').insert({
-          event_id: event.id,
-          field_values: fieldValues,
-          added_by: admin.id,
-        })
-        if (!error) count++
-      }
+        return { fieldValues }
+      })
 
-      await fetch('/api/audit', {
+      const res = await fetch('/api/players', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'UPLOAD',
-          targetType: 'players',
-          details: `Bulk uploaded ${count} players to event: ${event.name}`,
-        }),
+        body: JSON.stringify({ players, eventId: event.id, eventName: event.name }),
       })
+      const { count = 0 } = res.ok ? await res.json() : {}
 
       toast(`${count} players uploaded!`)
       setShowBulkUpload(false)
@@ -339,34 +279,17 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
     const supabase = createClient()
 
     try {
-      for (let i = 0; i < editCriteria.length; i++) {
-        const c = editCriteria[i]
-        if (c.id) {
-          await supabase.from('scoring_criteria').update({
-            name: c.name,
-            max_score: c.max_score ? parseInt(c.max_score) : null,
-            order_index: i,
-          }).eq('id', c.id)
-        } else {
-          await supabase.from('scoring_criteria').insert({
-            round_id: editCriteriaRound.id,
-            name: c.name,
-            max_score: c.max_score ? parseInt(c.max_score) : null,
-            order_index: i,
-          })
-        }
-      }
-
-      await fetch('/api/audit', {
+      const res = await fetch('/api/scoring-criteria', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'UPDATE',
-          targetType: 'round',
-          targetId: editCriteriaRound.id,
-          details: `Updated criteria for round: ${editCriteriaRound.name} in event: ${event.name}`,
+          roundId: editCriteriaRound.id,
+          criteria: editCriteria,
+          roundName: editCriteriaRound.name,
+          eventName: event.name,
         }),
       })
+      if (!res.ok) throw new Error('Failed to save criteria')
 
       // Refresh round data
       const { data: updatedCriteria } = await supabase

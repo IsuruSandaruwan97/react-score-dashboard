@@ -56,7 +56,11 @@ export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
     if (uploadErr) { toast('Failed to upload avatar', 'error'); setUploading(false); return }
 
     const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path)
-    await supabase.from('user').update({ avatar_url: publicUrl }).eq('id', admin.id)
+    await fetch('/api/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ avatar_url: publicUrl }),
+    })
     setAdmin(prev => ({ ...prev, avatar_url: publicUrl }))
     setUploading(false)
     toast('Avatar updated!')

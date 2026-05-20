@@ -1,7 +1,6 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Modal, ConfirmModal } from '@/components/ui/modal'
@@ -51,7 +50,9 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
   const [editPlayer, setEditPlayer] = useState<PlayerRow | null>(null)
   const [editFieldDefs, setEditFieldDefs] = useState<FieldDef[]>([])
   const [editFieldValues, setEditFieldValues] = useState<Record<string, string>>({})
+  const [editSaving, setEditSaving] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<PlayerRow | null>(null)
+  const [deleteSaving, setDeleteSaving] = useState(false)
 
   // Add player state
   const [showSelectEvent, setShowSelectEvent] = useState(false)
@@ -59,64 +60,38 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
   const [addFieldDefs, setAddFieldDefs] = useState<FieldDef[]>([])
   const [addFieldValues, setAddFieldValues] = useState<Record<string, string>>({})
   const [addErrors, setAddErrors] = useState<Record<string, string>>({})
+  const [addFieldsLoading, setAddFieldsLoading] = useState(false)
+  const [addFieldsError, setAddFieldsError] = useState<string | null>(null)
   const [addLoading, setAddLoading] = useState(false)
   const [showAddPlayer, setShowAddPlayer] = useState(false)
 
   const fetchPlayers = useCallback(async () => {
     setLoading(true)
-    const supabase = createClient()
-    const from = (page - 1) * PAGE_SIZE
-    const to = from + PAGE_SIZE - 1
+    try {
+      const q = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+        includeStats: '1',
+      })
+      if (eventFilter !== 'all') q.set('eventId', eventFilter)
+      if (search.trim()) q.set('search', search.trim())
 
-    let query = supabase
-      .from('players')
-      .select('id, field_values, added_by, event_id, created_at', { count: 'exact' })
-      .order('created_at', { ascending: sortDir === 'asc' })
-      .range(from, to)
+      const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load players')
 
-    if (eventFilter !== 'all') query = query.eq('event_id', eventFilter)
-    if (search) query = query.ilike('field_values::text', `%${search}%`)
-
-    const { data, count } = await query
-    const rows = data ?? []
-
-    // Enrich with event names and adder names
-    const eventIds = [...new Set(rows.map(p => p.event_id))]
-    const adderIds = [...new Set(rows.map(p => p.added_by))]
-
-    const [eventMap, adderMap] = await Promise.all([
-      eventIds.length > 0
-        ? supabase.from('events').select('id, name').in('id', eventIds).then(({ data }) => Object.fromEntries((data ?? []).map(e => [e.id, e.name])))
-        : Promise.resolve({} as Record<string, string>),
-      adderIds.length > 0
-        ? supabase.from('user').select('id, name').in('id', adderIds).then(({ data }) => Object.fromEntries((data ?? []).map(a => [a.id, a.name])))
-        : Promise.resolve({} as Record<string, string>),
-    ])
-
-    setPlayers(rows.map(p => ({
-      ...p,
-      event_name: eventMap[p.event_id] ?? 'Unknown',
-      adder_name: adderMap[p.added_by] ?? 'Unknown',
-    })))
-    setTotal(count ?? 0)
-    setLoading(false)
-  }, [page, search, eventFilter, sortDir])
-
-  const fetchStats = useCallback(async () => {
-    const supabase = createClient()
-    const { count } = await supabase.from('players').select('*', { count: 'exact', head: true })
-    setStatsTotal(count ?? 0)
-
-    const { data: allPlayers } = await supabase.from('players').select('event_id')
-    const counts: Record<string, number> = {}
-    for (const p of allPlayers ?? []) {
-      counts[p.event_id] = (counts[p.event_id] ?? 0) + 1
+      setPlayers((json.players ?? []) as PlayerRow[])
+      setTotal((json.total ?? 0) as number)
+      setStatsTotal((json.statsTotal ?? 0) as number)
+      setPerEventCounts((json.perEventCounts ?? {}) as Record<string, number>)
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to load players', 'error')
+    } finally {
+      setLoading(false)
     }
-    setPerEventCounts(counts)
-  }, [])
+  }, [page, search, eventFilter, toast])
 
   useEffect(() => { fetchPlayers() }, [fetchPlayers])
-  useEffect(() => { fetchStats() }, [fetchStats])
   useEffect(() => { setPage(1) }, [search, eventFilter])
 
   function sortBy(key: SortKey) {
@@ -140,12 +115,10 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
   }
 
   async function openEdit(p: PlayerRow) {
-    const supabase = createClient()
-    const { data: defs } = await supabase
-      .from('player_field_definitions')
-      .select('*')
-      .eq('event_id', p.event_id)
-      .order('order_index')
+    const res = await fetch(`/api/events/${p.event_id}/player-fields`, { cache: 'no-store' })
+    const json = await res.json()
+    if (!res.ok) { toast(json.error ?? 'Failed to load fields', 'error'); return }
+    const defs = (json.fields ?? []) as FieldDef[]
     setEditFieldDefs(defs ?? [])
     setEditFieldValues(Object.fromEntries(Object.entries(p.field_values).map(([k, v]) => [k, String(v)])))
     setEditPlayer(p)
@@ -153,54 +126,67 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
 
   async function handleEdit() {
     if (!editPlayer) return
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('players')
-      .update({ field_values: editFieldValues })
-      .eq('id', editPlayer.id)
-    if (error) { toast('Failed to update player', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    setEditSaving(true)
+    const res = await fetch(`/api/players/${editPlayer.id}`, {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'UPDATE', targetType: 'player', targetId: editPlayer.id, details: `Updated player in event: ${editPlayer.event_name}` }),
+      body: JSON.stringify({ fieldValues: editFieldValues, eventName: editPlayer.event_name }),
     })
+    setEditSaving(false)
+    if (!res.ok) { toast('Failed to update player', 'error'); return }
     toast('Player updated!')
     setEditPlayer(null)
-    fetchPlayers(); fetchStats()
+    fetchPlayers()
   }
 
   async function handleDelete() {
     if (!deleteTarget) return
-    const supabase = createClient()
-    const { error } = await supabase.from('players').delete().eq('id', deleteTarget.id)
-    if (error) { toast('Failed to delete player', 'error'); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    setDeleteSaving(true)
+    const res = await fetch(`/api/players/${deleteTarget.id}`, {
+      method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'DELETE', targetType: 'player', targetId: deleteTarget.id, details: `Deleted player from event: ${deleteTarget.event_name}` }),
+      body: JSON.stringify({ eventName: deleteTarget.event_name }),
     })
+    setDeleteSaving(false)
+    if (!res.ok) { toast('Failed to delete player', 'error'); return }
     toast('Player deleted')
     setDeleteTarget(null)
-    fetchPlayers(); fetchStats()
+    fetchPlayers()
   }
 
   async function selectEventForAdd(ev: EventOption) {
-    const supabase = createClient()
-    const { data: defs } = await supabase
-      .from('player_field_definitions')
-      .select('*')
-      .eq('event_id', ev.id)
-      .order('order_index')
-    setAddFieldDefs(defs ?? [])
-    setAddFieldValues(Object.fromEntries((defs ?? []).map(f => [f.field_name, ''])))
+    setAddFieldsLoading(true)
+    setAddFieldsError(null)
+    setAddFieldDefs([])
+    setAddFieldValues({})
     setAddErrors({})
     setSelectedAddEvent(ev)
     setShowSelectEvent(false)
     setShowAddPlayer(true)
+
+    try {
+      const res = await fetch(`/api/events/${ev.id}/player-fields`, { cache: 'no-store' })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load player fields')
+
+      const defs = (json.fields ?? []) as FieldDef[]
+      setAddFieldDefs(defs)
+      setAddFieldValues(Object.fromEntries(defs.map(f => [f.field_name, ''])))
+      if (defs.length === 0) {
+        setAddFieldsError('No player fields are configured for this event yet.')
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to load player fields'
+      setAddFieldsError(message)
+      toast(message, 'error')
+    } finally {
+      setAddFieldsLoading(false)
+    }
   }
 
   async function handleAdd() {
     if (!selectedAddEvent) return
+    if (addFieldsLoading || addFieldDefs.length === 0) return
     const errs: Record<string, string> = {}
     for (const f of addFieldDefs) {
       if (f.is_required && !addFieldValues[f.field_name]?.trim()) {
@@ -209,23 +195,17 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
     }
     if (Object.keys(errs).length > 0) { setAddErrors(errs); return }
     setAddLoading(true)
-    const supabase = createClient()
-    const { error } = await supabase.from('players').insert({
-      event_id: selectedAddEvent.id,
-      field_values: addFieldValues,
-      added_by: admin.id,
-    })
-    if (error) { toast('Failed to add player', 'error'); setAddLoading(false); return }
-    await fetch('/api/audit', {
+    const res = await fetch('/api/players', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'CREATE', targetType: 'player', details: `Added player to event: ${selectedAddEvent.name}` }),
+      body: JSON.stringify({ eventId: selectedAddEvent.id, fieldValues: addFieldValues, eventName: selectedAddEvent.name }),
     })
+    if (!res.ok) { toast('Failed to add player', 'error'); setAddLoading(false); return }
     toast('Player added!')
     setShowAddPlayer(false)
     setSelectedAddEvent(null)
     setAddLoading(false)
-    fetchPlayers(); fetchStats()
+    fetchPlayers()
   }
 
   function exportCSV() {
@@ -400,13 +380,19 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
         footer={
           <>
             <button className="btn ghost" onClick={() => setShowAddPlayer(false)}>Cancel</button>
-            <button className="btn primary" onClick={handleAdd} disabled={addLoading}>
+            <button className="btn primary" onClick={handleAdd} disabled={addLoading || addFieldsLoading || addFieldDefs.length === 0}>
               {addLoading ? 'Adding…' : 'Add Player'}
             </button>
           </>
         }
       >
         <div className="col" style={{ gap: 14 }}>
+          {addFieldsLoading && (
+            <div style={{ color: 'var(--text-3)', fontSize: 13 }}>Loading fields…</div>
+          )}
+          {!addFieldsLoading && addFieldsError && (
+            <div style={{ color: 'var(--coral)', fontSize: 13 }}>{addFieldsError}</div>
+          )}
           {addFieldDefs.map(f => (
             <div key={f.id} className="field">
               <label>{f.field_name} {f.is_required && <span className="req">*</span>}</label>
@@ -420,8 +406,8 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
               {addErrors[f.field_name] && <span className="err">{addErrors[f.field_name]}</span>}
             </div>
           ))}
-          {addFieldDefs.length === 0 && (
-            <div style={{ color: 'var(--text-3)', fontSize: 13 }}>Loading fields…</div>
+          {!addFieldsLoading && !addFieldsError && addFieldDefs.length === 0 && (
+            <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No player fields available for this event.</div>
           )}
         </div>
       </SlideOver>
@@ -434,7 +420,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
         footer={
           <>
             <button className="btn ghost" onClick={() => setEditPlayer(null)}>Cancel</button>
-            <button className="btn primary" onClick={handleEdit}>Save Changes</button>
+            <button className="btn primary" onClick={handleEdit} disabled={editSaving}>{editSaving ? 'Saving…' : 'Save Changes'}</button>
           </>
         }
       >
@@ -462,6 +448,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
         message={`Are you sure you want to delete this player? Their scores will also be deleted.`}
         confirmLabel="Delete Player"
         danger
+        loading={deleteSaving}
       />
     </div>
   )
