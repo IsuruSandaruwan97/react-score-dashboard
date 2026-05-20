@@ -76,7 +76,17 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled }: { even
   }, [event.id, page, toast])
 
   useEffect(() => { fetchPlayers() }, [fetchPlayers])
-  useEffect(() => { setPage(1) }, [activeRoundId])
+
+  // When switching rounds, abort any in-progress edit so the lock is released
+  const prevRoundRef = useRef(activeRoundId)
+  useEffect(() => {
+    if (prevRoundRef.current === activeRoundId) return
+    prevRoundRef.current = activeRoundId
+    setPage(1)
+    setEditingCell(null)
+    clearEditing()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoundId])
 
   // Fetch leaderboard
   const fetchLeaderboard = useCallback(async () => {
