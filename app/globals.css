@@ -406,7 +406,7 @@ a {
   overflow: hidden;
 }
 .bb-rail-status {
-  position: absolute;
+  position: absolute !important;
   width: 12px;
   height: 12px;
   border-radius: 50%;
@@ -422,7 +422,9 @@ a {
 }
 .bb-rail-status.scoring {
   background: var(--coral);
-  box-shadow: 0 0 0 4px rgba(236, 87, 81, 0.16);
+}
+.bb-rail-status.editing {
+  background: #ef4444;
 }
 .bb-rail-tag {
   position: absolute;

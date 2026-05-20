@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { updateGlobalIsEditing } from './useGlobalPresence'
 import type { ScorePresenceState, LockedCellsMap, Admin, ScorePresenceCursor } from '@/types'
 
 interface UsePresenceOptions {
@@ -204,6 +205,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
   const setEditing = useCallback((playerId: string, criterionId: string) => {
     currentEditingRef.current = { playerId, criterionId }
     trackPresence()
+    updateGlobalIsEditing(true)
     // Instant broadcast so other admins see the lock in ~30ms
     locksChannelRef.current?.send({
       type: 'broadcast',
@@ -222,6 +224,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
     const editing = currentEditingRef.current
     currentEditingRef.current = null
     trackPresence()
+    updateGlobalIsEditing(false)
     if (!editing) return
     // Instant broadcast so other admins see the unlock in ~30ms
     locksChannelRef.current?.send({

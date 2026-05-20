@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { useGlobalPresence } from "@/hooks/useGlobalPresence";
+import { useGlobalPresence, useEditingStateSnapshot } from "@/hooks/useGlobalPresence";
 import { getInitials, getAvatarColor } from "@/lib/utils";
 import { Icon } from "@/components/ui/icons";
 import type { PresenceState, Admin } from "@/types";
@@ -12,6 +12,7 @@ interface Props {
 
 export function GlobalPresenceRail({ admin }: Props) {
   const [presences, setPresences] = useState<PresenceState[]>([]);
+  const editingState = useEditingStateSnapshot();
 
   const handlePresenceChange = useCallback((p: PresenceState[]) => {
     setPresences(p);
@@ -41,12 +42,13 @@ export function GlobalPresenceRail({ admin }: Props) {
       </div>
 
       {others.map((p) => {
+        const isEditing = !!editingState[p.admin_id];
         const isScoring = !!p.current_event_id;
         return (
           <div
             key={p.admin_id}
             className="bb-rail-user"
-            title={`${p.admin_name}${isScoring ? ` — scoring ${p.current_event_name ?? ""}` : " — online"}`}
+            title={`${p.admin_name}${isEditing ? " — editing a score" : isScoring ? ` — scoring ${p.current_event_name ?? ""}` : " — online"}`}
           >
             <div
               className={`bb-rail-avatar avatar ${getAvatarColor(p.admin_name)}`}
@@ -54,10 +56,8 @@ export function GlobalPresenceRail({ admin }: Props) {
             >
               {getInitials(p.admin_name)}
             </div>
-            <div
-              className={`bb-rail-status ${isScoring ? "scoring" : "online"}`}
-            />
-            {isScoring && <span className="bb-rail-tag">SCORING</span>}
+            <div className={`bb-rail-status ${isEditing ? "editing" : "online"}`} />
+            {isScoring && !isEditing && <span className="bb-rail-tag">SCORING</span>}
           </div>
         );
       })}

@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { Pagination } from '@/components/ui/pagination'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -91,12 +90,10 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   // Fetch leaderboard
   const fetchLeaderboard = useCallback(async () => {
     if (!activeRoundId) return
-    const supabase = createClient()
-    const { data } = await supabase.rpc('get_round_leaderboard', {
-      p_round_id: activeRoundId,
-      p_limit: 10,
-    })
-    setLeaderboard(data ?? [])
+    const res = await fetch(`/api/leaderboard?roundId=${activeRoundId}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const json = await res.json()
+    setLeaderboard(json.leaderboard ?? [])
   }, [activeRoundId])
 
   useEffect(() => { fetchLeaderboard() }, [fetchLeaderboard])

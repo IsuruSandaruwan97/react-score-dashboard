@@ -44,7 +44,14 @@ export async function POST(request: NextRequest) {
     }
 
     await logAction({ supabase, admin, action: 'UPDATE', targetType: 'round', targetId: roundId, details: `Updated criteria for round: ${roundName} in event: ${eventName}`, ipAddress: getIpFromRequest(request) })
-    return NextResponse.json({ ok: true })
+
+    const { data: updatedCriteria } = await supabase
+      .from('scoring_criteria')
+      .select('*')
+      .eq('round_id', roundId)
+      .order('order_index')
+
+    return NextResponse.json({ ok: true, criteria: updatedCriteria ?? [] })
   } catch (err) {
     console.error('POST /api/scoring-criteria:', err)
     return NextResponse.json({ error: err instanceof Error ? err.message : 'Internal error' }, { status: 500 })

@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Toggle } from '@/components/ui/toggle'
@@ -126,21 +125,13 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
 
   // Fetch event stats
   useEffect(() => {
-    const supabase = createClient()
-    supabase
-      .from('scores')
-      .select('score')
-      .not('score', 'is', null)
-      .then(({ data }) => {
-        if (!data || data.length === 0) return
-        const vals = data.map(s => s.score as number).filter(v => v != null)
-        if (vals.length === 0) return
-        setEventStats({
-          highestScore: Math.max(...vals),
-          avgScore: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length),
-        })
+    fetch(`/api/events/${event.id}/stats`)
+      .then(r => r.json())
+      .then(({ stats }) => {
+        if (stats) setEventStats(stats)
       })
-  }, [])
+      .catch(() => {})
+  }, [event.id])
 
   async function toggleEvent() {
     const newVal = !event.is_enabled
@@ -276,7 +267,6 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
   async function handleSaveCriteria() {
     if (!editCriteriaRound) return
     setCriteriaLoading(true)
-    const supabase = createClient()
 
     try {
       const res = await fetch('/api/scoring-criteria', {
@@ -290,13 +280,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
         }),
       })
       if (!res.ok) throw new Error('Failed to save criteria')
-
-      // Refresh round data
-      const { data: updatedCriteria } = await supabase
-        .from('scoring_criteria')
-        .select('*')
-        .eq('round_id', editCriteriaRound.id)
-        .order('order_index')
+      const { criteria: updatedCriteria } = await res.json()
 
       setEvent(prev => ({
         ...prev,
@@ -317,23 +301,25 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
   }
 
   async function exportScores() {
-    const supabase = createClient()
-    const { data: scores } = await supabase
-      .from('scores')
-      .select('player_id, criterion_id, score')
+    // Fetch all players + all round scores in parallel via service-client API routes
+    const [playersRes, ...scoreResults] = await Promise.all([
+      fetch(`/api/players?eventId=${event.id}&pageSize=10000&page=1`).then(r => r.json()),
+      ...rounds.map(r => fetch(`/api/scores?roundId=${r.id}`).then(res => res.json())),
+    ])
+
+    const allPlayers: Array<{ id: string; field_values: Record<string, string | number> }> =
+      playersRes.players ?? []
 
     const scoresMap: Record<string, Record<string, number | null>> = {}
-    for (const s of scores ?? []) {
-      if (!scoresMap[s.player_id]) scoresMap[s.player_id] = {}
-      scoresMap[s.player_id][s.criterion_id] = s.score
+    for (const { scores } of scoreResults) {
+      for (const [key, val] of Object.entries(scores ?? {})) {
+        const [playerId, criterionId] = key.split(':')
+        if (!scoresMap[playerId]) scoresMap[playerId] = {}
+        scoresMap[playerId][criterionId] = val as number | null
+      }
     }
 
-    const { data: allPlayers } = await supabase
-      .from('players')
-      .select('id, field_values')
-      .eq('event_id', event.id)
-
-    const rows = (allPlayers ?? []).map(p => {
+    const rows = allPlayers.map(p => {
       const row: Record<string, string | number | null> = { ...p.field_values as Record<string, string | number | null> }
       for (const r of rounds) {
         for (const c of r.scoring_criteria) {
