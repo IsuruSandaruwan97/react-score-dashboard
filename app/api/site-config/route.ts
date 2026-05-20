@@ -44,6 +44,7 @@ export async function PATCH(request: NextRequest) {
       site_description?: string
       login_headline?: string
       login_subtext?: string
+      cursor_tracking_enabled?: boolean
     }
 
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString(), updated_by: admin.id }
@@ -56,6 +57,7 @@ export async function PATCH(request: NextRequest) {
     if (body.site_description !== undefined) updates.site_description = body.site_description.trim()
     if (body.login_headline !== undefined) updates.login_headline = body.login_headline.trim()
     if (body.login_subtext !== undefined) updates.login_subtext = body.login_subtext.trim()
+    if (body.cursor_tracking_enabled !== undefined) updates.cursor_tracking_enabled = Boolean(body.cursor_tracking_enabled)
 
     const { error } = await supabase.from('site_config').update(updates).neq('id', '00000000-0000-0000-0000-000000000000')
     if (error) throw new Error(error.message)

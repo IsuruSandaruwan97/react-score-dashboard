@@ -275,6 +275,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
   const [siteDesc, setSiteDesc] = useState(siteConfig?.site_description ?? 'Minecraft team event scoreboard admin dashboard')
   const [loginHeadline, setLoginHeadline] = useState(siteConfig?.login_headline ?? 'Score every block.\nCrown every champion.')
   const [loginSubtext, setLoginSubtext] = useState(siteConfig?.login_subtext ?? "The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records.")
+  const [cursorEnabled, setCursorEnabled] = useState(siteConfig?.cursor_tracking_enabled ?? false)
   const [uploading, setUploading] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -316,6 +317,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
         site_description: siteDesc,
         login_headline: loginHeadline,
         login_subtext: loginSubtext,
+        cursor_tracking_enabled: cursorEnabled,
       }),
     })
     setSaving(false)
@@ -487,6 +489,37 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
             style={{ resize: 'vertical' }}
           />
           <span className="helper">Used as the HTML meta description for SEO.</span>
+        </div>
+
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 18 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 14 }}>Score Entry</div>
+          <div className="field">
+            <label>Live Cursor Tracking</label>
+            <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+              <button
+                role="switch"
+                aria-checked={cursorEnabled}
+                onClick={() => setCursorEnabled(v => !v)}
+                style={{
+                  width: 44, height: 24, borderRadius: 12, border: 'none', cursor: 'pointer',
+                  background: cursorEnabled ? 'var(--coral)' : 'var(--surface-2)',
+                  position: 'relative', flexShrink: 0, transition: 'background 0.2s',
+                }}
+              >
+                <span style={{
+                  position: 'absolute', top: 3,
+                  left: cursorEnabled ? 23 : 3,
+                  width: 18, height: 18, borderRadius: '50%',
+                  background: 'white', transition: 'left 0.2s',
+                  boxShadow: '0 1px 3px rgba(0,0,0,0.25)',
+                }} />
+              </button>
+              <span style={{ fontSize: 13, color: cursorEnabled ? 'var(--text-1)' : 'var(--text-3)', fontWeight: 500 }}>
+                {cursorEnabled ? 'Enabled' : 'Disabled'}
+              </span>
+            </div>
+            <span className="helper">When enabled, admins can see each other&apos;s live cursor on the score entry page.</span>
+          </div>
         </div>
 
         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 18 }}>

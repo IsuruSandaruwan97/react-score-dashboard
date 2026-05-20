@@ -109,6 +109,7 @@ export interface SiteConfig {
   site_description: string
   login_headline: string
   login_subtext: string
+  cursor_tracking_enabled: boolean
   updated_at: string
   updated_by: string | null
 }

@@ -12,16 +12,25 @@ export default async function ScoreEntryPage({ params }: Props) {
   const admin = await requireCurrentAdmin()
   const supabase = createServiceClient()
 
-  const { data: event } = await supabase
-    .from('events')
-    .select(`
-      id, name, banner_color, is_enabled,
-      rounds:rounds(id, name, order_index, is_enabled, scoring_criteria(id, name, max_score, order_index))
-    `)
-    .eq('id', id)
-    .single()
+  const [{ data: event }, { data: siteConfig }] = await Promise.all([
+    supabase
+      .from('events')
+      .select(`
+        id, name, banner_color, is_enabled,
+        rounds:rounds(id, name, order_index, is_enabled, scoring_criteria(id, name, max_score, order_index))
+      `)
+      .eq('id', id)
+      .single(),
+    supabase.from('site_config').select('cursor_tracking_enabled').limit(1).single(),
+  ])
 
   if (!event) notFound()
 
-  return <ScoreEntryClient event={event as never} admin={admin} />
+  return (
+    <ScoreEntryClient
+      event={event as never}
+      admin={admin}
+      cursorTrackingEnabled={siteConfig?.cursor_tracking_enabled ?? false}
+    />
+  )
 }

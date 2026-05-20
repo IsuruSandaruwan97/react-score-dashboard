@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef, type PointerEvent } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
@@ -20,7 +20,7 @@ interface PlayerRow { id: string; field_values: Record<string, string | number>;
 
 const PAGE_SIZE = 15
 
-export function ScoreEntryClient({ event, admin }: { event: EventData; admin: AdminInfo }) {
+export function ScoreEntryClient({ event, admin, cursorTrackingEnabled }: { event: EventData; admin: AdminInfo; cursorTrackingEnabled: boolean }) {
   const { toast } = useToast()
   const rounds = event.rounds.sort((a, b) => a.order_index - b.order_index)
   const firstEnabledRound = rounds.find(r => r.is_enabled)
@@ -50,6 +50,7 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     roundId: activeRoundId,
     criterionIds: criteria.map(c => c.id),
     currentAdmin: { id: admin.id, name: admin.name },
+    cursorTrackingEnabled,
   })
 
   const fetchPlayers = useCallback(async () => {
@@ -139,11 +140,19 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     if (e.key === 'Escape') { setEditingCell(null); clearEditing() }
   }
 
-  function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
-    const rect = e.currentTarget.getBoundingClientRect()
-    if (rect.width <= 0 || rect.height <= 0) return
-    updateCursor((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
-  }
+  // Track cursor across the entire window; broadcast raw viewport coords so
+  // RemoteAdminCursors can render them with position:fixed — immune to scroll / layout shifts.
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => updateCursor(e.clientX, e.clientY)
+    const onLeave = () => clearCursor()
+    window.addEventListener('mousemove', onMove)
+    document.documentElement.addEventListener('mouseleave', onLeave)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      document.documentElement.removeEventListener('mouseleave', onLeave)
+      clearCursor()
+    }
+  }, [updateCursor, clearCursor])
 
   // Compute ranked players for current page
   const rankedPlayers = [...players]
@@ -154,12 +163,7 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     .sort((a, b) => b.total - a.total)
 
   return (
-    <div
-      className="bb-grid-aside-r"
-      style={{ gap: 18, position: 'relative' }}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={clearCursor}
-    >
+    <div className="bb-grid-aside-r" style={{ gap: 18 }}>
       <RemoteAdminCursors cursors={remoteCursors} />
       <div className="col" style={{ gap: 14 }}>
         {/* Header */}
@@ -415,11 +419,13 @@ function resolvePlayerLabel(fieldValues: Record<string, string | number>): strin
   return fallback ? String(fallback[1]) : 'Unknown'
 }
 
+// Rendered with position:fixed so cursor positions (raw clientX/clientY) always
+// map correctly regardless of scroll or container layout.
 function RemoteAdminCursors({ cursors }: { cursors: ScorePresenceCursor[] }) {
   if (cursors.length === 0) return null
 
   return (
-    <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30 }}>
+    <div aria-hidden="true" style={{ position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 9999 }}>
       {cursors.map(cursor => {
         const color = cursorColor(cursor.admin_id)
         const name = cursor.admin_name.split(' ')[0] || 'Admin'
@@ -429,35 +435,42 @@ function RemoteAdminCursors({ cursors }: { cursors: ScorePresenceCursor[] }) {
             key={cursor.admin_id}
             style={{
               position: 'absolute',
-              left: `${cursor.cursor_x * 100}%`,
-              top: `${cursor.cursor_y * 100}%`,
-              transform: 'translate(3px, 3px)',
-              transition: 'left 80ms linear, top 80ms linear',
-              filter: 'drop-shadow(0 8px 14px rgba(0,0,0,0.35))',
+              left: 0,
+              top: 0,
+              // translate with px values positions relative to the fixed viewport origin
+              transform: `translate(${cursor.cursor_x}px, ${cursor.cursor_y}px)`,
+              transition: 'transform 55ms linear',
+              willChange: 'transform',
             }}
           >
+            {/* Arrow cursor */}
+            <svg
+              width="20" height="24" viewBox="0 0 20 24" fill="none"
+              style={{ display: 'block', filter: 'drop-shadow(0 2px 6px rgba(0,0,0,0.3))' }}
+            >
+              <path
+                d="M3 1L3 20L7.5 15L11 22.5L13.5 21.5L10 14H17L3 1Z"
+                fill={color}
+                stroke="white"
+                strokeWidth="1.5"
+                strokeLinejoin="round"
+              />
+            </svg>
+            {/* Name label */}
             <div
               style={{
-                width: 16,
-                height: 22,
-                background: color,
-                clipPath: 'polygon(0 0, 0 100%, 5px 76%, 10px 100%, 14px 98%, 9px 73%, 16px 73%)',
-                border: '1px solid rgba(255,255,255,0.55)',
-              }}
-            />
-            <div
-              style={{
-                marginTop: 3,
-                marginLeft: 8,
-                padding: '3px 7px',
-                borderRadius: 7,
+                position: 'absolute',
+                top: 20,
+                left: 14,
+                padding: '3px 8px',
+                borderRadius: 6,
                 background: color,
                 color: 'white',
                 fontSize: 11,
-                fontWeight: 800,
-                lineHeight: 1,
+                fontWeight: 700,
+                lineHeight: 1.4,
                 whiteSpace: 'nowrap',
-                boxShadow: '0 8px 18px rgba(0,0,0,0.25)',
+                boxShadow: '0 2px 10px rgba(0,0,0,0.22)',
               }}
             >
               {name}
