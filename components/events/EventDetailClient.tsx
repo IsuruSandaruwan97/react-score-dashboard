@@ -1,0 +1,1096 @@
+'use client'
+
+import { useState, useEffect, useCallback } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { createClient } from '@/lib/supabase/client'
+import { Icon } from '@/components/ui/icons'
+import { Badge } from '@/components/ui/badge'
+import { Toggle } from '@/components/ui/toggle'
+import { Modal, ConfirmModal } from '@/components/ui/modal'
+import { SlideOver } from '@/components/ui/slideover'
+import { Pagination } from '@/components/ui/pagination'
+import { Skeleton, TableSkeleton } from '@/components/ui/skeleton'
+import { useToast } from '@/components/ui/toast'
+import { getInitials, getAvatarColor } from '@/lib/utils'
+import { format } from 'date-fns'
+import * as XLSX from 'xlsx'
+
+interface Criterion { id: string; name: string; max_score: number | null; order_index: number }
+interface Round { id: string; name: string; order_index: number; is_enabled: boolean; scoring_criteria: Criterion[] }
+interface EventData {
+  id: string
+  name: string
+  description: string | null
+  banner_color: string
+  is_enabled: boolean
+  created_at: string
+  created_by: string
+  creator: { name: string } | null
+  rounds: Round[]
+  players: { count: number }[]
+}
+interface Admin { id: string; role: string; name: string }
+interface PlayerRow { id: string; field_values: Record<string, string | number>; added_by: string; adder_name?: string; created_at: string }
+interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; order_index: number }
+
+const PAGE_SIZE = 20
+
+export function EventDetailClient({ event: initialEvent, admin }: { event: EventData; admin: Admin }) {
+  const router = useRouter()
+  const { toast } = useToast()
+  const isSuperAdmin = admin.role === 'super_admin'
+
+  const [event, setEvent] = useState(initialEvent)
+  const [tab, setTab] = useState<'overview' | 'rounds' | 'players' | 'scores'>('overview')
+
+  // Players tab state
+  const [players, setPlayers] = useState<PlayerRow[]>([])
+  const [playerTotal, setPlayerTotal] = useState(0)
+  const [playerPage, setPlayerPage] = useState(1)
+  const [playerSearch, setPlayerSearch] = useState('')
+  const [playersLoading, setPlayersLoading] = useState(false)
+  const [fieldDefs, setFieldDefs] = useState<FieldDef[]>([])
+  const [showAddPlayer, setShowAddPlayer] = useState(false)
+  const [showBulkUpload, setShowBulkUpload] = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState<PlayerRow | null>(null)
+  const [addFieldValues, setAddFieldValues] = useState<Record<string, string>>({})
+  const [addErrors, setAddErrors] = useState<Record<string, string>>({})
+  const [addLoading, setAddLoading] = useState(false)
+  const [bulkFile, setBulkFile] = useState<File | null>(null)
+  const [bulkLoading, setBulkLoading] = useState(false)
+  const [editPlayer, setEditPlayer] = useState<PlayerRow | null>(null)
+  const [editFieldValues, setEditFieldValues] = useState<Record<string, string>>({})
+
+  // Rounds tab state
+  const [expandedRound, setExpandedRound] = useState<string | null>(null)
+  const [editCriteriaRound, setEditCriteriaRound] = useState<Round | null>(null)
+  const [editCriteria, setEditCriteria] = useState<Array<{ id?: string; name: string; max_score: string }>>([])
+  const [criteriaLoading, setCriteriaLoading] = useState(false)
+
+  // Stats
+  const [eventStats, setEventStats] = useState<{ highestScore: number; avgScore: number } | null>(null)
+
+  const rounds = event.rounds.sort((a, b) => a.order_index - b.order_index)
+  const totalPlayers = event.players?.[0]?.count ?? 0
+
+  // Fetch field definitions
+  useEffect(() => {
+    const supabase = createClient()
+    supabase
+      .from('player_field_definitions')
+      .select('*')
+      .eq('event_id', event.id)
+      .order('order_index')
+      .then(({ data }) => {
+        setFieldDefs(data ?? [])
+        const init: Record<string, string> = {}
+        for (const f of data ?? []) init[f.field_name] = ''
+        setAddFieldValues(init)
+      })
+  }, [event.id])
+
+  // Fetch players
+  const fetchPlayers = useCallback(async () => {
+    setPlayersLoading(true)
+    const supabase = createClient()
+    const from = (playerPage - 1) * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+
+    let query = supabase
+      .from('players')
+      .select('id, field_values, added_by, created_at', { count: 'exact' })
+      .eq('event_id', event.id)
+      .order('created_at', { ascending: false })
+      .range(from, to)
+
+    if (playerSearch) {
+      query = query.ilike('field_values::text', `%${playerSearch}%`)
+    }
+
+    const { data, count } = await query
+
+    // Fetch adder names
+    const adderIds = [...new Set((data ?? []).map(p => p.added_by))]
+    let adderMap: Record<string, string> = {}
+    if (adderIds.length > 0) {
+      const { data: admins } = await supabase
+        .from('user')
+        .select('id, name')
+        .in('id', adderIds)
+      for (const a of admins ?? []) adderMap[a.id] = a.name
+    }
+
+    setPlayers((data ?? []).map(p => ({ ...p, adder_name: adderMap[p.added_by] ?? 'Unknown' })))
+    setPlayerTotal(count ?? 0)
+    setPlayersLoading(false)
+  }, [event.id, playerPage, playerSearch])
+
+  useEffect(() => {
+    if (tab === 'players') fetchPlayers()
+  }, [tab, fetchPlayers])
+
+  useEffect(() => { setPlayerPage(1) }, [playerSearch])
+
+  // Fetch event stats
+  useEffect(() => {
+    const supabase = createClient()
+    supabase
+      .from('scores')
+      .select('score')
+      .not('score', 'is', null)
+      .then(({ data }) => {
+        if (!data || data.length === 0) return
+        const vals = data.map(s => s.score as number).filter(v => v != null)
+        if (vals.length === 0) return
+        setEventStats({
+          highestScore: Math.max(...vals),
+          avgScore: Math.round(vals.reduce((a, b) => a + b, 0) / vals.length),
+        })
+      })
+  }, [])
+
+  async function toggleEvent() {
+    const supabase = createClient()
+    const newVal = !event.is_enabled
+    const { error } = await supabase.from('events').update({ is_enabled: newVal }).eq('id', event.id)
+    if (error) { toast('Failed to update event', 'error'); return }
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: newVal ? 'ENABLE' : 'DISABLE',
+        targetType: 'event',
+        targetId: event.id,
+        details: `${newVal ? 'Enabled' : 'Disabled'} event: ${event.name}`,
+      }),
+    })
+    setEvent(prev => ({ ...prev, is_enabled: newVal }))
+    toast(`Event ${newVal ? 'enabled' : 'disabled'}`)
+  }
+
+  async function toggleRound(round: Round) {
+    const supabase = createClient()
+    const newVal = !round.is_enabled
+    const { error } = await supabase.from('rounds').update({ is_enabled: newVal }).eq('id', round.id)
+    if (error) { toast('Failed to update round', 'error'); return }
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: newVal ? 'ENABLE' : 'DISABLE',
+        targetType: 'round',
+        targetId: round.id,
+        details: `${newVal ? 'Enabled' : 'Disabled'} round: ${round.name} in event: ${event.name}`,
+      }),
+    })
+    setEvent(prev => ({
+      ...prev,
+      rounds: prev.rounds.map(r => r.id === round.id ? { ...r, is_enabled: newVal } : r),
+    }))
+    toast(`Round ${newVal ? 'enabled' : 'disabled'}`)
+  }
+
+  async function handleAddPlayer() {
+    const errs: Record<string, string> = {}
+    for (const f of fieldDefs) {
+      if (f.is_required && !addFieldValues[f.field_name]?.trim()) {
+        errs[f.field_name] = 'This field is required.'
+      }
+    }
+    if (Object.keys(errs).length > 0) { setAddErrors(errs); return }
+
+    setAddLoading(true)
+    const supabase = createClient()
+    const { error } = await supabase.from('players').insert({
+      event_id: event.id,
+      field_values: addFieldValues,
+      added_by: admin.id,
+    })
+    if (error) { toast('Failed to add player', 'error'); setAddLoading(false); return }
+
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'CREATE',
+        targetType: 'player',
+        details: `Added player to event: ${event.name}`,
+      }),
+    })
+
+    toast('Player added!')
+    setShowAddPlayer(false)
+    setAddFieldValues(Object.fromEntries(fieldDefs.map(f => [f.field_name, ''])))
+    setAddErrors({})
+    setAddLoading(false)
+    fetchPlayers()
+  }
+
+  async function handleEditPlayer() {
+    if (!editPlayer) return
+    const supabase = createClient()
+    const { error } = await supabase
+      .from('players')
+      .update({ field_values: editFieldValues })
+      .eq('id', editPlayer.id)
+    if (error) { toast('Failed to update player', 'error'); return }
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'UPDATE',
+        targetType: 'player',
+        targetId: editPlayer.id,
+        details: `Updated player in event: ${event.name}`,
+      }),
+    })
+    toast('Player updated!')
+    setEditPlayer(null)
+    fetchPlayers()
+  }
+
+  async function handleDeletePlayer() {
+    if (!deleteTarget) return
+    const supabase = createClient()
+    const { error } = await supabase.from('players').delete().eq('id', deleteTarget.id)
+    if (error) { toast('Failed to delete player', 'error'); return }
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'DELETE',
+        targetType: 'player',
+        targetId: deleteTarget.id,
+        details: `Deleted player from event: ${event.name}`,
+      }),
+    })
+    toast('Player deleted')
+    setDeleteTarget(null)
+    fetchPlayers()
+  }
+
+  async function handleBulkUpload() {
+    if (!bulkFile) return
+    setBulkLoading(true)
+    try {
+      const data = await bulkFile.arrayBuffer()
+      const wb = XLSX.read(data)
+      const ws = wb.Sheets[wb.SheetNames[0]]
+      const rows = XLSX.utils.sheet_to_json<Record<string, string>>(ws)
+
+      const supabase = createClient()
+      let count = 0
+      for (const row of rows) {
+        const fieldValues: Record<string, string | number> = {}
+        for (const fd of fieldDefs) {
+          const val = row[fd.field_name] ?? ''
+          fieldValues[fd.field_name] = fd.field_type === 'number' ? (Number(val) || 0) : String(val)
+        }
+        const { error } = await supabase.from('players').insert({
+          event_id: event.id,
+          field_values: fieldValues,
+          added_by: admin.id,
+        })
+        if (!error) count++
+      }
+
+      await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'UPLOAD',
+          targetType: 'players',
+          details: `Bulk uploaded ${count} players to event: ${event.name}`,
+        }),
+      })
+
+      toast(`${count} players uploaded!`)
+      setShowBulkUpload(false)
+      setBulkFile(null)
+      fetchPlayers()
+    } catch {
+      toast('Failed to parse Excel file', 'error')
+    } finally {
+      setBulkLoading(false)
+    }
+  }
+
+  function downloadTemplate() {
+    const headers = fieldDefs.map(f => f.field_name)
+    const ws = XLSX.utils.aoa_to_sheet([headers, headers.map(() => '')])
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Players')
+    XLSX.writeFile(wb, `${event.name.replace(/\s+/g, '_')}_players_template.xlsx`)
+  }
+
+  function openEditCriteria(round: Round) {
+    setEditCriteriaRound(round)
+    setEditCriteria(round.scoring_criteria.map(c => ({
+      id: c.id,
+      name: c.name,
+      max_score: c.max_score?.toString() ?? '',
+    })))
+  }
+
+  async function handleSaveCriteria() {
+    if (!editCriteriaRound) return
+    setCriteriaLoading(true)
+    const supabase = createClient()
+
+    try {
+      for (let i = 0; i < editCriteria.length; i++) {
+        const c = editCriteria[i]
+        if (c.id) {
+          await supabase.from('scoring_criteria').update({
+            name: c.name,
+            max_score: c.max_score ? parseInt(c.max_score) : null,
+            order_index: i,
+          }).eq('id', c.id)
+        } else {
+          await supabase.from('scoring_criteria').insert({
+            round_id: editCriteriaRound.id,
+            name: c.name,
+            max_score: c.max_score ? parseInt(c.max_score) : null,
+            order_index: i,
+          })
+        }
+      }
+
+      await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'UPDATE',
+          targetType: 'round',
+          targetId: editCriteriaRound.id,
+          details: `Updated criteria for round: ${editCriteriaRound.name} in event: ${event.name}`,
+        }),
+      })
+
+      // Refresh round data
+      const { data: updatedCriteria } = await supabase
+        .from('scoring_criteria')
+        .select('*')
+        .eq('round_id', editCriteriaRound.id)
+        .order('order_index')
+
+      setEvent(prev => ({
+        ...prev,
+        rounds: prev.rounds.map(r =>
+          r.id === editCriteriaRound.id
+            ? { ...r, scoring_criteria: updatedCriteria ?? [] }
+            : r
+        ),
+      }))
+
+      toast('Criteria saved!')
+      setEditCriteriaRound(null)
+    } catch {
+      toast('Failed to save criteria', 'error')
+    } finally {
+      setCriteriaLoading(false)
+    }
+  }
+
+  async function exportScores() {
+    const supabase = createClient()
+    const { data: scores } = await supabase
+      .from('scores')
+      .select('player_id, criterion_id, score')
+
+    const scoresMap: Record<string, Record<string, number | null>> = {}
+    for (const s of scores ?? []) {
+      if (!scoresMap[s.player_id]) scoresMap[s.player_id] = {}
+      scoresMap[s.player_id][s.criterion_id] = s.score
+    }
+
+    const { data: allPlayers } = await supabase
+      .from('players')
+      .select('id, field_values')
+      .eq('event_id', event.id)
+
+    const rows = (allPlayers ?? []).map(p => {
+      const row: Record<string, string | number | null> = { ...p.field_values as Record<string, string | number | null> }
+      for (const r of rounds) {
+        for (const c of r.scoring_criteria) {
+          row[`${r.name} — ${c.name}`] = scoresMap[p.id]?.[c.id] ?? null
+        }
+      }
+      return row
+    })
+
+    const ws = XLSX.utils.json_to_sheet(rows)
+    const wb = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(wb, ws, 'Scores')
+    XLSX.writeFile(wb, `${event.name.replace(/\s+/g, '_')}_scores.xlsx`)
+
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'EXPORT',
+        targetType: 'event',
+        targetId: event.id,
+        details: `Exported scores for event: ${event.name}`,
+      }),
+    })
+    toast('Scores exported!')
+  }
+
+  return (
+    <div className="bb-grid-aside-r" style={{ gap: 18 }}>
+      <div className="col" style={{ gap: 18 }}>
+        {/* Event header card */}
+        <div className="bb-card flush" style={{ overflow: 'hidden' }}>
+          <div style={{
+            height: 120,
+            background: event.banner_color,
+            position: 'relative',
+            overflow: 'hidden',
+          }}>
+            <div style={{ position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
+            <div style={{ position: 'absolute', width: 64, height: 64, top: 22, right: 80, background: 'linear-gradient(135deg, #2d1518, #41201f)', borderRadius: 10, transform: 'rotate(-10deg)', boxShadow: '0 6px 14px -4px rgba(0,0,0,0.35), inset 0 -5px 0 rgba(0,0,0,0.18)' }} />
+            <div style={{ position: 'absolute', width: 48, height: 48, top: 50, right: 30, background: 'linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,255,255,0.7))', borderRadius: 10, transform: 'rotate(15deg)', boxShadow: '0 6px 14px -4px rgba(0,0,0,0.35), inset 0 -5px 0 rgba(0,0,0,0.18)' }} />
+            <Link href="/dashboard/events" className="btn ghost sm" style={{ position: 'absolute', top: 16, left: 16, background: 'rgba(0,0,0,0.3)', color: 'white', borderColor: 'transparent' }}>
+              <Icon name="chevL" size={12} /> Events
+            </Link>
+          </div>
+
+          <div style={{ padding: '20px 24px 22px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) auto', gap: 14, alignItems: 'flex-start' }}>
+              <div style={{ minWidth: 0 }}>
+                <h2 style={{ margin: '0 0 6px', fontSize: 24, fontWeight: 800, lineHeight: 1.15 }}>{event.name}</h2>
+                {event.description && (
+                  <p style={{ margin: '0 0 12px', fontSize: 13.5, color: 'var(--text-3)', maxWidth: 560 }}>{event.description}</p>
+                )}
+                <div className="row" style={{ gap: 18, fontSize: 12, color: 'var(--text-3)', flexWrap: 'wrap' }}>
+                  <span><Icon name="calendar" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Created {format(new Date(event.created_at), 'MMM d, yyyy')}</span>
+                  {event.creator && <span><Icon name="admins" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> By {event.creator.name}</span>}
+                  <span><Icon name="scores" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> {rounds.length} rounds</span>
+                  <span><Icon name="players" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> {totalPlayers} players</span>
+                </div>
+              </div>
+              <div className="col" style={{ gap: 10, alignItems: 'flex-end' }}>
+                <Badge variant={event.is_enabled ? 'active' : 'disabled'} style={{ fontSize: 12, padding: '5px 12px' }}>
+                  {event.is_enabled ? 'Active' : 'Disabled'}
+                </Badge>
+                {isSuperAdmin && (
+                  <div className="row" style={{ gap: 8 }}>
+                    <Link href={`/dashboard/events/${event.id}/edit`} className="btn ghost sm">
+                      <Icon name="edit" size={12} /> Edit Event
+                    </Link>
+                    <button
+                      className={`btn sm ${event.is_enabled ? 'danger' : 'voxel'}`}
+                      onClick={toggleEvent}
+                    >
+                      {event.is_enabled
+                        ? <><Icon name="lock" size={12} /> Disable</>
+                        : <><Icon name="unlock" size={12} /> Enable</>}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="bb-card">
+          <div className="tabs">
+            {(['overview', 'rounds', 'players', 'scores'] as const).map(t => (
+              <div
+                key={t}
+                className={`tab ${tab === t ? 'active' : ''}`}
+                onClick={() => setTab(t)}
+              >
+                {t.charAt(0).toUpperCase() + t.slice(1)}
+                {t === 'players' && (
+                  <span className="badge" style={{ marginLeft: 8, padding: '1px 7px', fontSize: 10 }}>{totalPlayers}</span>
+                )}
+                {t === 'rounds' && (
+                  <span className="badge" style={{ marginLeft: 8, padding: '1px 7px', fontSize: 10 }}>{rounds.length}</span>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* Overview Tab */}
+          {tab === 'overview' && (
+            <div className="col" style={{ gap: 18 }}>
+              <div>
+                <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Rounds</h4>
+                <div className="col" style={{ gap: 8 }}>
+                  {rounds.length === 0 ? (
+                    <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No rounds configured.</div>
+                  ) : rounds.map((r, i) => (
+                    <div key={r.id} className="row" style={{ gap: 14, padding: '12px 14px', background: 'var(--surface-soft)', borderRadius: 12 }}>
+                      <span style={{ width: 26, height: 26, borderRadius: 7, background: event.banner_color, color: 'white', display: 'grid', placeItems: 'center', fontSize: 11, fontWeight: 800, flexShrink: 0 }}>{i + 1}</span>
+                      <div style={{ flex: 1 }}>
+                        <div style={{ fontSize: 13.5, fontWeight: 600 }}>{r.name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 1 }}>
+                          {r.scoring_criteria.length} criteria · max {r.scoring_criteria.reduce((s, c) => s + (c.max_score ?? 0), 0)} pts
+                        </div>
+                      </div>
+                      <Badge variant={r.is_enabled ? 'active' : 'disabled'}>{r.is_enabled ? 'Active' : 'Locked'}</Badge>
+                      {isSuperAdmin && (
+                        <Toggle checked={r.is_enabled} onChange={() => toggleRound(r)} />
+                      )}
+                      <Link href={`/dashboard/events/${event.id}?tab=scores`} className="link" style={{ fontSize: 12, color: 'var(--coral)' }}>
+                        View Scores
+                      </Link>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="divider" />
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: 18 }}>
+                <div>
+                  <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Event Stats</h4>
+                  <div className="col" style={{ gap: 8 }}>
+                    {[
+                      { label: 'Total Players', value: totalPlayers },
+                      { label: 'Total Rounds', value: rounds.length },
+                      { label: 'Active Rounds', value: rounds.filter(r => r.is_enabled).length },
+                      { label: 'Highest Score', value: eventStats?.highestScore ?? '—' },
+                      { label: 'Average Score', value: eventStats?.avgScore ?? '—' },
+                    ].map(s => (
+                      <div key={s.label} className="row" style={{ padding: '10px 14px', background: 'var(--surface-soft)', borderRadius: 10, justifyContent: 'space-between' }}>
+                        <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{s.label}</span>
+                        <b style={{ fontSize: 14 }}>{s.value}</b>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Field Configuration</h4>
+                  <div className="col" style={{ gap: 6 }}>
+                    {fieldDefs.length === 0 ? (
+                      <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No custom fields.</div>
+                    ) : fieldDefs.map(f => (
+                      <div key={f.id} className="row" style={{ padding: '8px 12px', background: 'var(--surface-soft)', borderRadius: 8, justifyContent: 'space-between', fontSize: 13 }}>
+                        <span>{f.field_name}</span>
+                        <span style={{ color: 'var(--text-3)', fontSize: 11 }}>{f.field_type}{f.is_required ? ' · required' : ''}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Rounds Tab */}
+          {tab === 'rounds' && (
+            <div className="col" style={{ gap: 10 }}>
+              {rounds.map(r => (
+                <div key={r.id} style={{ background: 'var(--surface-soft)', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)' }}>
+                  <div
+                    className="row"
+                    style={{ padding: '14px 16px', cursor: 'pointer', gap: 12 }}
+                    onClick={() => setExpandedRound(expandedRound === r.id ? null : r.id)}
+                  >
+                    <Icon name={expandedRound === r.id ? 'chevD' : 'chevR'} size={16} />
+                    <div style={{ flex: 1 }}>
+                      <div style={{ fontSize: 14, fontWeight: 700 }}>{r.name}</div>
+                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 2 }}>
+                        {r.scoring_criteria.length} criteria · max {r.scoring_criteria.reduce((s, c) => s + (c.max_score ?? 0), 0)} pts
+                      </div>
+                    </div>
+                    <Badge variant={r.is_enabled ? 'active' : 'disabled'}>{r.is_enabled ? 'Active' : 'Disabled'}</Badge>
+                    {isSuperAdmin && (
+                      <Toggle checked={r.is_enabled} onChange={(e) => { e.stopPropagation?.(); toggleRound(r) }} />
+                    )}
+                  </div>
+                  {expandedRound === r.id && (
+                    <div style={{ padding: '0 16px 16px' }}>
+                      <table className="bb-table" style={{ background: 'transparent' }}>
+                        <thead>
+                          <tr>
+                            <th>Criterion Name</th>
+                            <th style={{ width: 120 }}>Max Score</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {r.scoring_criteria.sort((a, b) => a.order_index - b.order_index).map(c => (
+                            <tr key={c.id}>
+                              <td>{c.name}</td>
+                              <td style={{ color: 'var(--text-3)' }}>{c.max_score ?? '—'}</td>
+                            </tr>
+                          ))}
+                          {r.scoring_criteria.length === 0 && (
+                            <tr><td colSpan={2} style={{ color: 'var(--text-3)', textAlign: 'center', padding: 16 }}>No criteria.</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                      {isSuperAdmin && (
+                        <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => openEditCriteria(r)}>
+                          <Icon name="edit" size={12} /> Edit Criteria
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Players Tab */}
+          {tab === 'players' && (
+            <div className="col" style={{ gap: 14 }}>
+              <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+                <div className="bb-search" style={{ flex: 1, minWidth: 200 }}>
+                  <Icon name="search" size={16} />
+                  <input
+                    placeholder="Search players…"
+                    value={playerSearch}
+                    onChange={e => setPlayerSearch(e.target.value)}
+                  />
+                </div>
+                <button className="btn ghost" onClick={() => setShowBulkUpload(true)}>
+                  <Icon name="upload" size={14} /> Bulk Upload
+                </button>
+                <button className="btn primary" onClick={() => setShowAddPlayer(true)}>
+                  <Icon name="plus" size={14} /> Add Player
+                </button>
+              </div>
+
+              <div className="bb-card flush">
+                <table className="bb-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 40 }}>#</th>
+                      {fieldDefs.slice(0, 4).map(f => <th key={f.id}>{f.field_name}</th>)}
+                      <th>Added By</th>
+                      <th>Added On</th>
+                      <th style={{ width: 80 }}></th>
+                    </tr>
+                  </thead>
+                  {playersLoading ? (
+                    <TableSkeleton rows={6} cols={7} />
+                  ) : (
+                    <tbody>
+                      {players.length === 0 ? (
+                        <tr>
+                          <td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
+                            {playerSearch ? 'No players match your search.' : 'No players yet. Add the first one!'}
+                          </td>
+                        </tr>
+                      ) : players.map((p, i) => (
+                        <tr key={p.id}>
+                          <td className="muted mono">{String((playerPage - 1) * PAGE_SIZE + i + 1).padStart(2, '0')}</td>
+                          {fieldDefs.slice(0, 4).map(f => (
+                            <td key={f.id} style={{ fontSize: 13 }}>
+                              {f.field_name === 'IGN'
+                                ? <span className="mono" style={{ color: 'var(--coral)' }}>{String(p.field_values[f.field_name] ?? '—')}</span>
+                                : String(p.field_values[f.field_name] ?? '—')
+                              }
+                            </td>
+                          ))}
+                          <td className="muted">{p.adder_name}</td>
+                          <td className="muted">{format(new Date(p.created_at), 'MMM d, yyyy')}</td>
+                          <td>
+                            <div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>
+                              <button
+                                className="btn ghost icon-only"
+                                style={{ width: 30, height: 30 }}
+                                onClick={() => { setEditPlayer(p); setEditFieldValues(Object.fromEntries(Object.entries(p.field_values).map(([k, v]) => [k, String(v)]))) }}
+                              >
+                                <Icon name="edit" size={12} />
+                              </button>
+                              {isSuperAdmin && (
+                                <button
+                                  className="btn ghost icon-only"
+                                  style={{ width: 30, height: 30, color: 'var(--coral)' }}
+                                  onClick={() => setDeleteTarget(p)}
+                                >
+                                  <Icon name="trash" size={12} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  )}
+                </table>
+              </div>
+              <Pagination page={playerPage} pageSize={PAGE_SIZE} total={playerTotal} onChange={setPlayerPage} />
+            </div>
+          )}
+
+          {/* Scores Tab */}
+          {tab === 'scores' && (
+            <ScoreTabContent event={event} rounds={rounds} admin={admin} fieldDefs={fieldDefs} />
+          )}
+        </div>
+      </div>
+
+      {/* Right panel */}
+      <div className="col" style={{ gap: 14 }}>
+        {isSuperAdmin && (
+          <div className="bb-card">
+            <div className="card-h"><h3>Admin Actions</h3></div>
+            <div className="col" style={{ gap: 8 }}>
+              <button
+                className={`btn ${event.is_enabled ? 'danger' : 'voxel'}`}
+                style={{ width: '100%' }}
+                onClick={toggleEvent}
+              >
+                {event.is_enabled
+                  ? <><Icon name="lock" size={14} /> Disable Event</>
+                  : <><Icon name="unlock" size={14} /> Enable Event</>}
+              </button>
+              <button className="btn" style={{ width: '100%' }} onClick={exportScores}>
+                <Icon name="download" size={14} /> Export Scores
+              </button>
+              <Link href={`/dashboard/events/${event.id}/edit`} className="btn ghost" style={{ width: '100%', textAlign: 'center' }}>
+                <Icon name="edit" size={14} /> Edit Event
+              </Link>
+            </div>
+          </div>
+        )}
+
+        <div className="bb-card">
+          <div className="card-h"><h3>Event Stats</h3></div>
+          <div className="col" style={{ gap: 12 }}>
+            {[
+              { label: 'Highest Score', value: eventStats?.highestScore ?? '—', color: 'var(--gold)' },
+              { label: 'Average Score', value: eventStats?.avgScore ?? '—', color: 'var(--sky)' },
+              { label: 'Active Rounds', value: rounds.filter(r => r.is_enabled).length, color: 'var(--voxel)' },
+              { label: 'Total Players', value: totalPlayers, color: 'var(--coral)' },
+            ].map(s => (
+              <div key={s.label} className="row" style={{ justifyContent: 'space-between' }}>
+                <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{s.label}</span>
+                <b style={{ fontSize: 15, color: s.color }}>{s.value}</b>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Add Player Slide-over */}
+      <SlideOver
+        open={showAddPlayer}
+        onClose={() => setShowAddPlayer(false)}
+        title="Add Player"
+        footer={
+          <>
+            <button className="btn ghost" onClick={() => setShowAddPlayer(false)}>Cancel</button>
+            <button className="btn primary" onClick={handleAddPlayer} disabled={addLoading}>
+              {addLoading ? 'Adding…' : 'Add Player'}
+            </button>
+          </>
+        }
+      >
+        <div className="col" style={{ gap: 14 }}>
+          {fieldDefs.map(f => (
+            <div key={f.id} className="field">
+              <label>{f.field_name} {f.is_required && <span className="req">*</span>}</label>
+              <input
+                className={`input${addErrors[f.field_name] ? ' invalid' : ''}`}
+                type={f.field_type === 'email' ? 'email' : f.field_type === 'number' ? 'number' : 'text'}
+                value={addFieldValues[f.field_name] ?? ''}
+                onChange={e => setAddFieldValues(prev => ({ ...prev, [f.field_name]: e.target.value }))}
+                placeholder={f.field_name}
+              />
+              {addErrors[f.field_name] && <span className="err">{addErrors[f.field_name]}</span>}
+            </div>
+          ))}
+        </div>
+      </SlideOver>
+
+      {/* Edit Player Slide-over */}
+      <SlideOver
+        open={!!editPlayer}
+        onClose={() => setEditPlayer(null)}
+        title="Edit Player"
+        footer={
+          <>
+            <button className="btn ghost" onClick={() => setEditPlayer(null)}>Cancel</button>
+            <button className="btn primary" onClick={handleEditPlayer}>Save Changes</button>
+          </>
+        }
+      >
+        <div className="col" style={{ gap: 14 }}>
+          {fieldDefs.map(f => (
+            <div key={f.id} className="field">
+              <label>{f.field_name}</label>
+              <input
+                className="input"
+                type={f.field_type === 'email' ? 'email' : f.field_type === 'number' ? 'number' : 'text'}
+                value={editFieldValues[f.field_name] ?? ''}
+                onChange={e => setEditFieldValues(prev => ({ ...prev, [f.field_name]: e.target.value }))}
+              />
+            </div>
+          ))}
+        </div>
+      </SlideOver>
+
+      {/* Bulk Upload Modal */}
+      <Modal
+        open={showBulkUpload}
+        onClose={() => setShowBulkUpload(false)}
+        title="Bulk Upload Players"
+        footer={
+          <>
+            <button className="btn ghost" onClick={() => setShowBulkUpload(false)}>Cancel</button>
+            <button className="btn primary" onClick={handleBulkUpload} disabled={!bulkFile || bulkLoading}>
+              {bulkLoading ? 'Uploading…' : 'Upload'}
+            </button>
+          </>
+        }
+      >
+        <div className="col" style={{ gap: 14 }}>
+          <button className="btn ghost" onClick={downloadTemplate}>
+            <Icon name="download" size={14} /> Download Template
+          </button>
+          <div className="field">
+            <label>Upload Excel File</label>
+            <input
+              className="input"
+              type="file"
+              accept=".xlsx,.xls"
+              onChange={e => setBulkFile(e.target.files?.[0] ?? null)}
+            />
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--text-3)', padding: '8px 12px', background: 'var(--surface-soft)', borderRadius: 8 }}>
+            Download the template, fill in your player data, then upload.
+          </div>
+        </div>
+      </Modal>
+
+      {/* Delete Confirm */}
+      <ConfirmModal
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeletePlayer}
+        title="Delete Player"
+        message={`Are you sure you want to delete this player? This will permanently remove their scores.`}
+        confirmLabel="Delete Player"
+        danger
+      />
+
+      {/* Edit Criteria Modal */}
+      <Modal
+        open={!!editCriteriaRound}
+        onClose={() => setEditCriteriaRound(null)}
+        title={`Edit Criteria — ${editCriteriaRound?.name ?? ''}`}
+        size="lg"
+        footer={
+          <>
+            <button className="btn ghost" onClick={() => setEditCriteriaRound(null)}>Cancel</button>
+            <button className="btn primary" onClick={handleSaveCriteria} disabled={criteriaLoading}>
+              {criteriaLoading ? 'Saving…' : 'Save Changes'}
+            </button>
+          </>
+        }
+      >
+        <div className="col" style={{ gap: 8 }}>
+          {editCriteria.map((c, i) => (
+            <div key={i} className="row" style={{ gap: 8 }}>
+              <input
+                className="input"
+                style={{ flex: 1 }}
+                value={c.name}
+                onChange={e => setEditCriteria(prev => prev.map((x, xi) => xi === i ? { ...x, name: e.target.value } : x))}
+                placeholder="Criterion Name"
+              />
+              <input
+                className="input"
+                type="number"
+                style={{ width: 120 }}
+                value={c.max_score}
+                onChange={e => setEditCriteria(prev => prev.map((x, xi) => xi === i ? { ...x, max_score: e.target.value } : x))}
+                placeholder="Max Score"
+                min={0}
+              />
+              <button
+                className="btn ghost icon-only"
+                style={{ width: 38, height: 38 }}
+                onClick={() => setEditCriteria(prev => prev.filter((_, xi) => xi !== i))}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+          ))}
+          <button
+            className="btn ghost sm"
+            style={{ alignSelf: 'flex-start', marginTop: 4 }}
+            onClick={() => setEditCriteria(prev => [...prev, { name: '', max_score: '' }])}
+          >
+            <Icon name="plus" size={12} /> Add Criterion
+          </button>
+        </div>
+      </Modal>
+    </div>
+  )
+}
+
+// Inline score tab — simple grid view that links to the standalone score entry page
+function ScoreTabContent({
+  event,
+  rounds,
+  admin,
+  fieldDefs,
+}: {
+  event: EventData
+  rounds: Round[]
+  admin: Admin
+  fieldDefs: FieldDef[]
+}) {
+  const [activeRound, setActiveRound] = useState<string>(rounds[0]?.id ?? '')
+  const [players, setPlayers] = useState<PlayerRow[]>([])
+  const [scores, setScores] = useState<Record<string, number | null>>({})
+  const [loading, setLoading] = useState(true)
+  const [page, setPage] = useState(1)
+  const [total, setTotal] = useState(0)
+  const PAGE = 15
+
+  const round = rounds.find(r => r.id === activeRound)
+
+  useEffect(() => {
+    if (!activeRound) return
+    setLoading(true)
+    const supabase = createClient()
+    const from = (page - 1) * PAGE
+    const to = from + PAGE - 1
+
+    supabase
+      .from('players')
+      .select('id, field_values, added_by, created_at', { count: 'exact' })
+      .eq('event_id', event.id)
+      .range(from, to)
+      .then(async ({ data, count }) => {
+        setPlayers(data ?? [])
+        setTotal(count ?? 0)
+
+        if (round && data && data.length > 0) {
+          const criterionIds = round.scoring_criteria.map(c => c.id)
+          const playerIds = data.map(p => p.id)
+          const { data: scoreData } = await supabase
+            .from('scores')
+            .select('player_id, criterion_id, score')
+            .in('player_id', playerIds)
+            .in('criterion_id', criterionIds)
+
+          const map: Record<string, number | null> = {}
+          for (const s of scoreData ?? []) {
+            map[`${s.player_id}:${s.criterion_id}`] = s.score
+          }
+          setScores(map)
+        }
+        setLoading(false)
+      })
+  }, [event.id, activeRound, page, round])
+
+  const criteria = round?.scoring_criteria.sort((a, b) => a.order_index - b.order_index) ?? []
+  const nameField = fieldDefs.find(f => f.field_name === 'Full Name' || f.field_name === 'IGN')
+
+  return (
+    <div className="col" style={{ gap: 14 }}>
+      {/* Round tabs */}
+      <div className="row" style={{ gap: 6, padding: 4, background: 'var(--surface-soft)', borderRadius: 14, overflowX: 'auto' }}>
+        {rounds.map((r, i) => (
+          <button
+            key={r.id}
+            onClick={() => { setActiveRound(r.id); setPage(1) }}
+            style={{
+              display: 'flex', alignItems: 'center', gap: 8,
+              padding: '8px 14px', borderRadius: 10, border: 'none', cursor: 'pointer',
+              background: activeRound === r.id ? 'var(--coral)' : 'transparent',
+              color: activeRound === r.id ? 'white' : 'var(--text-3)',
+              fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap',
+              opacity: r.is_enabled ? 1 : 0.5,
+            }}
+            disabled={!r.is_enabled}
+            title={!r.is_enabled ? 'This round is not enabled' : ''}
+          >
+            <span style={{ width: 22, height: 22, borderRadius: 6, background: activeRound === r.id ? 'rgba(255,255,255,0.2)' : 'var(--surface-2)', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 800 }}>{i + 1}</span>
+            {r.name}
+            {!r.is_enabled && <Icon name="lock" size={12} />}
+          </button>
+        ))}
+      </div>
+
+      {!round?.is_enabled ? (
+        <div className="bb-card" style={{ textAlign: 'center', padding: 50 }}>
+          <Icon name="lock" size={22} style={{ color: 'var(--text-3)', marginBottom: 14 }} />
+          <h3 style={{ margin: '0 0 6px' }}>This round is not enabled</h3>
+          <p style={{ margin: 0, color: 'var(--text-3)', fontSize: 13 }}>Contact your Super Admin to enable it.</p>
+        </div>
+      ) : loading ? (
+        <div className="bb-card"><Skeleton height={200} /></div>
+      ) : (
+        <>
+          <div className="bb-card flush bb-table-scroll">
+            <table className="bb-table">
+              <thead>
+                <tr>
+                  <th style={{ width: 60 }}>Rank</th>
+                  <th>Player</th>
+                  {criteria.map(c => (
+                    <th key={c.id} style={{ textAlign: 'center' }}>
+                      {c.name}<br />
+                      <span style={{ fontSize: 9, color: 'var(--text-mute)' }}>/ {c.max_score ?? '∞'}</span>
+                    </th>
+                  ))}
+                  <th style={{ textAlign: 'center', color: 'var(--coral)' }}>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {players
+                  .map(p => ({
+                    ...p,
+                    total: criteria.reduce((s, c) => s + (scores[`${p.id}:${c.id}`] ?? 0), 0),
+                  }))
+                  .sort((a, b) => b.total - a.total)
+                  .map((p, i) => (
+                    <tr key={p.id}>
+                      <td>
+                        <div style={{
+                          width: 28, height: 28, borderRadius: 8, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 800, margin: '0 auto',
+                          background: i === 0 ? 'linear-gradient(135deg,#f5b945,#c98a1c)' : i === 1 ? 'linear-gradient(135deg,#c8c8c8,#999)' : i === 2 ? 'linear-gradient(135deg,#cd7f32,#8b5a1e)' : 'var(--surface-2)',
+                          color: i < 3 ? '#2d1518' : 'var(--text-3)',
+                        }}>
+                          {i + 1}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="row" style={{ gap: 10 }}>
+                          <div className={`avatar ${getAvatarColor(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? ''))}`} style={{ width: 30, height: 30, fontSize: 11 }}>
+                            {getInitials(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? 'P'))}
+                          </div>
+                          <div>
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>{String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? '—')}</div>
+                            {nameField && p.field_values['Full Name'] !== p.field_values['IGN'] && (
+                              <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{String(p.field_values['Full Name'] ?? '')}</div>
+                            )}
+                          </div>
+                        </div>
+                      </td>
+                      {criteria.map(c => (
+                        <td key={c.id} style={{ textAlign: 'center', fontSize: 14, fontWeight: scores[`${p.id}:${c.id}`] != null ? 600 : 400, color: scores[`${p.id}:${c.id}`] != null ? 'var(--text)' : 'var(--text-mute)' }}>
+                          {scores[`${p.id}:${c.id}`] ?? '—'}
+                        </td>
+                      ))}
+                      <td style={{ textAlign: 'center', fontSize: 16, fontWeight: 800, color: 'var(--coral)' }}>
+                        {p.total}
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+            <Pagination page={page} pageSize={PAGE} total={total} onChange={setPage} />
+            <Link href={`/dashboard/events/${event.id}/scores`} className="btn primary sm">
+              <Icon name="edit" size={14} /> Enter Scores
+            </Link>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

@@ -1,0 +1,359 @@
+'use client'
+
+import { useState, useEffect, useCallback } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { Icon } from '@/components/ui/icons'
+import { Badge } from '@/components/ui/badge'
+import { Toggle } from '@/components/ui/toggle'
+import { Modal, ConfirmModal } from '@/components/ui/modal'
+import { Pagination } from '@/components/ui/pagination'
+import { Skeleton, TableSkeleton } from '@/components/ui/skeleton'
+import { useToast } from '@/components/ui/toast'
+import { getInitials, getAvatarColor, formatRelativeTime } from '@/lib/utils'
+import { formatDistanceToNow } from 'date-fns'
+
+interface Admin { id: string; name: string; email: string; role: string; is_active: boolean; last_active_at: string | null; createdAt: string }
+
+const PAGE_SIZE = 20
+
+export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; role: string; name: string } }) {
+  const { toast } = useToast()
+  const [admins, setAdmins] = useState<Admin[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  // Add modal
+  const [addOpen, setAddOpen] = useState(false)
+  const [addName, setAddName] = useState('')
+  const [addEmail, setAddEmail] = useState('')
+  const [addPwd, setAddPwd] = useState('')
+  const [addPwd2, setAddPwd2] = useState('')
+  const [addErrors, setAddErrors] = useState<Record<string, string>>({})
+  const [addLoading, setAddLoading] = useState(false)
+  const [showAddPwd, setShowAddPwd] = useState(false)
+
+  // Edit modal
+  const [editOpen, setEditOpen] = useState(false)
+  const [editAdmin, setEditAdmin] = useState<Admin | null>(null)
+  const [editName, setEditName] = useState('')
+  const [editResetPwd, setEditResetPwd] = useState(false)
+  const [editPwd, setEditPwd] = useState('')
+  const [editPwd2, setEditPwd2] = useState('')
+  const [editLoading, setEditLoading] = useState(false)
+
+  // Disable confirm
+  const [disableTarget, setDisableTarget] = useState<Admin | null>(null)
+
+  // Stats
+  const [activeCount, setActiveCount] = useState(0)
+  const [disabledCount, setDisabledCount] = useState(0)
+  const [recentlyActive, setRecentlyActive] = useState<Admin[]>([])
+
+  const fetchAdmins = useCallback(async () => {
+    setLoading(true)
+    const supabase = createClient()
+    const from = (page - 1) * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+    let query = supabase
+      .from('user')
+      .select('*', { count: 'exact' })
+      .order('createdAt', { ascending: false })
+      .range(from, to)
+    if (search) {
+      query = query.or(`name.ilike.%${search}%,email.ilike.%${search}%`)
+    }
+    const { data, count } = await query
+    setAdmins(data ?? [])
+    setTotal(count ?? 0)
+    setLoading(false)
+  }, [page, search])
+
+  const fetchStats = useCallback(async () => {
+    const supabase = createClient()
+    const [{ count: ac }, { count: dc }, { data: recent }] = await Promise.all([
+      supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
+      supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', false),
+      supabase.from('user').select('*').order('last_active_at', { ascending: false }).limit(5),
+    ])
+    setActiveCount(ac ?? 0)
+    setDisabledCount(dc ?? 0)
+    setRecentlyActive(recent ?? [])
+  }, [])
+
+  useEffect(() => { fetchAdmins() }, [fetchAdmins])
+  useEffect(() => { fetchStats() }, [fetchStats])
+  useEffect(() => { setPage(1) }, [search])
+
+  async function handleToggle(admin: Admin) {
+    if (admin.is_active) {
+      setDisableTarget(admin)
+    } else {
+      await setActive(admin, true)
+    }
+  }
+
+  async function setActive(admin: Admin, active: boolean) {
+    const supabase = createClient()
+    const { error } = await supabase.from('user').update({ is_active: active }).eq('id', admin.id)
+    if (error) { toast('Failed to update admin', 'error'); return }
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: active ? 'ENABLE' : 'DISABLE',
+        targetType: 'admin',
+        targetId: admin.id,
+        details: `${active ? 'Enabled' : 'Disabled'} admin: ${admin.name}`,
+      }),
+    })
+    toast(`Admin ${active ? 'enabled' : 'disabled'}`)
+    setDisableTarget(null)
+    fetchAdmins()
+    fetchStats()
+  }
+
+  function openEdit(admin: Admin) {
+    setEditAdmin(admin)
+    setEditName(admin.name)
+    setEditResetPwd(false)
+    setEditPwd('')
+    setEditPwd2('')
+    setEditOpen(true)
+  }
+
+  async function handleAdd() {
+    const errs: Record<string, string> = {}
+    if (!addName.trim()) errs.name = 'This field is required.'
+    if (!addEmail.trim()) errs.email = 'This field is required.'
+    else if (!/\S+@\S+\.\S+/.test(addEmail)) errs.email = 'Please enter a valid email address.'
+    if (!addPwd) errs.pwd = 'This field is required.'
+    else if (addPwd.length < 8) errs.pwd = 'Minimum 8 characters.'
+    if (addPwd !== addPwd2) errs.pwd2 = 'Passwords do not match.'
+    if (Object.keys(errs).length > 0) { setAddErrors(errs); return }
+
+    setAddLoading(true)
+    try {
+      const res = await fetch('/api/admins', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fullName: addName.trim(), email: addEmail.trim(), password: addPwd }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to create admin')
+      toast(`Admin account created for ${addName.trim()}!`)
+      setAddOpen(false)
+      setAddName(''); setAddEmail(''); setAddPwd(''); setAddPwd2('')
+      fetchAdmins(); fetchStats()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed', 'error')
+    } finally {
+      setAddLoading(false)
+    }
+  }
+
+  async function handleEdit() {
+    if (!editAdmin) return
+    if (editResetPwd) {
+      if (editPwd.length < 8) { toast('Password must be at least 8 characters', 'error'); return }
+      if (editPwd !== editPwd2) { toast('Passwords do not match', 'error'); return }
+    }
+    setEditLoading(true)
+    try {
+      const supabase = createClient()
+      await supabase.from('user').update({ name: editName.trim() }).eq('id', editAdmin.id)
+      await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'UPDATE',
+          targetType: 'admin',
+          targetId: editAdmin.id,
+          details: editResetPwd ? `Reset password for admin: ${editAdmin.name}` : `Updated admin: ${editAdmin.name}`,
+        }),
+      })
+      toast('Admin updated!')
+      setEditOpen(false)
+      fetchAdmins()
+    } catch {
+      toast('Failed to update admin', 'error')
+    } finally {
+      setEditLoading(false)
+    }
+  }
+
+  return (
+    <div className="bb-grid-aside-r">
+      <div className="col" style={{ gap: 18 }}>
+        {/* Filter bar */}
+        <div className="row" style={{ gap: 12 }}>
+          <div className="bb-search" style={{ flex: 1 }}>
+            <Icon name="search" size={16} />
+            <input placeholder="Search admins..." value={search} onChange={e => setSearch(e.target.value)} />
+          </div>
+          <button className="btn primary" onClick={() => setAddOpen(true)}>
+            <Icon name="plus" size={16} /> Add Admin
+          </button>
+        </div>
+
+        {/* Table */}
+        <div className="bb-card flush">
+          <table className="bb-table">
+            <thead>
+              <tr>
+                <th>Admin</th>
+                <th>Email</th>
+                <th>Status</th>
+                <th>Last Active</th>
+                <th>Joined</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            {loading ? <TableSkeleton rows={5} cols={6} /> : (
+              <tbody>
+                {admins.length === 0 ? (
+                  <tr><td colSpan={6} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>No admins found.</td></tr>
+                ) : admins.map(a => (
+                  <tr key={a.id}>
+                    <td>
+                      <div className="row" style={{ gap: 10 }}>
+                        <div className={`avatar ${getAvatarColor(a.name)}`}>{getInitials(a.name)}</div>
+                        <div>
+                          <div style={{ fontWeight: 600 }}>{a.name}</div>
+                          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{a.role === 'super_admin' ? 'Super Admin' : 'Admin'}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="muted">{a.email}</td>
+                    <td><Badge variant={a.is_active ? 'active' : 'disabled'}>{a.is_active ? 'Active' : 'Disabled'}</Badge></td>
+                    <td className="muted">{a.last_active_at ? formatDistanceToNow(new Date(a.last_active_at), { addSuffix: true }) : 'Never'}</td>
+                    <td className="muted">{new Date(a.createdAt).toLocaleDateString()}</td>
+                    <td>
+                      <div className="row" style={{ gap: 8 }}>
+                        <Toggle checked={a.is_active} onChange={() => handleToggle(a)} />
+                        <button className="btn sm ghost" onClick={() => openEdit(a)}><Icon name="edit" size={14} /></button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </table>
+        </div>
+        <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
+      </div>
+
+      {/* Right panel */}
+      <div className="col" style={{ gap: 14 }}>
+        <div className="bb-card">
+          <div className="card-h"><h3>Admin Activity</h3></div>
+          <div className="col" style={{ gap: 10 }}>
+            <div className="row" style={{ justifyContent: 'space-between', fontSize: 14 }}>
+              <span className="muted">Active</span><b style={{ color: 'var(--voxel)' }}>{activeCount}</b>
+            </div>
+            <div className="row" style={{ justifyContent: 'space-between', fontSize: 14 }}>
+              <span className="muted">Disabled</span><b style={{ color: 'var(--text-3)' }}>{disabledCount}</b>
+            </div>
+            <div className="divider" />
+            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', marginBottom: 6 }}>RECENTLY ACTIVE</div>
+            {recentlyActive.map(a => (
+              <div key={a.id} className="row" style={{ gap: 10 }}>
+                <div className={`avatar ${getAvatarColor(a.name)}`} style={{ width: 28, height: 28, fontSize: 11 }}>{getInitials(a.name)}</div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: 13, fontWeight: 600 }}>{a.name}</div>
+                  <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
+                    {a.last_active_at ? formatDistanceToNow(new Date(a.last_active_at), { addSuffix: true }) : 'Never'}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Add Admin Modal */}
+      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Admin"
+        footer={
+          <>
+            <button className="btn ghost" onClick={() => setAddOpen(false)}>Cancel</button>
+            <button className="btn primary" onClick={handleAdd} disabled={addLoading}>{addLoading ? 'Creating…' : 'Create Admin'}</button>
+          </>
+        }>
+        <div className="col" style={{ gap: 14 }}>
+          <div className="field">
+            <label>Full Name <span className="req">*</span></label>
+            <input className={`input${addErrors.name ? ' invalid' : ''}`} placeholder="e.g. John Perera" value={addName} onChange={e => setAddName(e.target.value)} />
+            {addErrors.name && <span className="err">{addErrors.name}</span>}
+          </div>
+          <div className="field">
+            <label>Email Address <span className="req">*</span></label>
+            <input className={`input${addErrors.email ? ' invalid' : ''}`} type="email" placeholder="john@example.com" value={addEmail} onChange={e => setAddEmail(e.target.value)} />
+            {addErrors.email && <span className="err">{addErrors.email}</span>}
+          </div>
+          <div className="field">
+            <label>Password <span className="req">*</span></label>
+            <div className="input-with-icon">
+              <Icon name="lock" size={16} />
+              <input className={`input${addErrors.pwd ? ' invalid' : ''}`} type={showAddPwd ? 'text' : 'password'} value={addPwd} onChange={e => setAddPwd(e.target.value)} />
+              <span className="tail" onClick={() => setShowAddPwd(!showAddPwd)} role="button"><Icon name={showAddPwd ? 'eyeOff' : 'eye'} size={16} /></span>
+            </div>
+            {addErrors.pwd ? <span className="err">{addErrors.pwd}</span> : <span className="helper">The admin can change this after logging in.</span>}
+          </div>
+          <div className="field">
+            <label>Confirm Password <span className="req">*</span></label>
+            <input className={`input${addErrors.pwd2 ? ' invalid' : ''}`} type="password" value={addPwd2} onChange={e => setAddPwd2(e.target.value)} />
+            {addErrors.pwd2 && <span className="err">{addErrors.pwd2}</span>}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Edit Admin Modal */}
+      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={`Edit Admin — ${editAdmin?.name ?? ''}`}
+        footer={
+          <>
+            <button className="btn ghost" onClick={() => setEditOpen(false)}>Cancel</button>
+            <button className="btn primary" onClick={handleEdit} disabled={editLoading}>{editLoading ? 'Saving…' : 'Save Changes'}</button>
+          </>
+        }>
+        <div className="col" style={{ gap: 14 }}>
+          <div className="field">
+            <label>Full Name</label>
+            <input className="input" value={editName} onChange={e => setEditName(e.target.value)} />
+          </div>
+          <div className="field">
+            <label>Email Address</label>
+            <input className="input" value={editAdmin?.email ?? ''} readOnly style={{ opacity: 0.6 }} />
+          </div>
+          <div className="row" style={{ gap: 10 }}>
+            <input type="checkbox" id="resetpwd" checked={editResetPwd} onChange={e => setEditResetPwd(e.target.checked)} />
+            <label htmlFor="resetpwd" style={{ cursor: 'pointer', fontSize: 14 }}>Reset Password</label>
+          </div>
+          {editResetPwd && (
+            <>
+              <div className="field">
+                <label>New Password</label>
+                <input className="input" type="password" value={editPwd} onChange={e => setEditPwd(e.target.value)} />
+              </div>
+              <div className="field">
+                <label>Confirm Password</label>
+                <input className="input" type="password" value={editPwd2} onChange={e => setEditPwd2(e.target.value)} />
+              </div>
+            </>
+          )}
+        </div>
+      </Modal>
+
+      {/* Disable Confirm */}
+      <ConfirmModal
+        open={!!disableTarget}
+        onClose={() => setDisableTarget(null)}
+        onConfirm={() => disableTarget && setActive(disableTarget, false)}
+        title="Disable Admin"
+        message={`Are you sure you want to disable ${disableTarget?.name}? They will not be able to log in.`}
+        confirmLabel="Disable Admin"
+        danger
+      />
+    </div>
+  )
+}

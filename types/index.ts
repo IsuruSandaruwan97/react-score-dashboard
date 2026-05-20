@@ -1,0 +1,144 @@
+export type AdminRole = 'super_admin' | 'admin'
+
+export type AuditAction =
+  | 'LOGIN'
+  | 'LOGOUT'
+  | 'CREATE'
+  | 'UPDATE'
+  | 'DELETE'
+  | 'ENABLE'
+  | 'DISABLE'
+  | 'UPLOAD'
+  | 'EXPORT'
+
+export interface Admin {
+  id: string
+  name: string
+  email: string
+  emailVerified: boolean
+  createdAt: string
+  updatedAt: string
+  role: AdminRole
+  is_active: boolean
+  last_active_at: string | null
+  avatar_url: string | null
+}
+
+export interface Event {
+  id: string
+  name: string
+  description: string | null
+  banner_color: string
+  is_enabled: boolean
+  created_at: string
+  created_by: string
+}
+
+export interface Round {
+  id: string
+  event_id: string
+  name: string
+  order_index: number
+  is_enabled: boolean
+  created_at: string
+}
+
+export interface ScoringCriterion {
+  id: string
+  round_id: string
+  name: string
+  max_score: number | null
+  order_index: number
+  created_at: string
+}
+
+export interface PlayerFieldDefinition {
+  id: string
+  event_id: string
+  field_name: string
+  field_type: 'text' | 'email' | 'number' | 'url'
+  is_required: boolean
+  order_index: number
+  created_at: string
+}
+
+export interface Player {
+  id: string
+  event_id: string
+  field_values: Record<string, string | number>
+  added_by: string
+  created_at: string
+}
+
+export interface Score {
+  id: string
+  player_id: string
+  criterion_id: string
+  score: number | null
+  updated_by: string | null
+  updated_at: string
+}
+
+export interface ScoreLock {
+  id: string
+  player_id: string
+  criterion_id: string
+  locked_by: string
+  locked_by_name: string
+  locked_at: string
+}
+
+export interface Settings {
+  id: string
+  background_color: string
+  scoreboard_count: number
+  scoreboard_title: string
+  updated_at: string
+  updated_by: string | null
+}
+
+export interface AuditLog {
+  id: string
+  admin_id: string | null
+  admin_name: string
+  admin_role: string
+  action: AuditAction
+  target_type: string | null
+  target_id: string | null
+  details: string
+  ip_address: string | null
+  created_at: string
+}
+
+export interface LeaderboardEntry {
+  player_id: string
+  ign: string
+  total_score: number
+  rank: number
+}
+
+export interface PresenceState {
+  admin_id: string
+  admin_name: string
+  admin_role: AdminRole
+  current_event_id: string | null
+  current_event_name: string | null
+}
+
+export interface ScorePresenceState {
+  admin_id: string
+  admin_name: string
+  editing_player_id: string | null
+  editing_criterion_id: string | null
+}
+
+export interface ScoreUpdateBroadcast {
+  type: 'SCORE_UPDATE'
+  player_id: string
+  criterion_id: string
+  score: number
+  updated_by: string
+}
+
+export type LockedCellsMap = Record<string, string>
+export type ScoresMap = Record<string, number | null>

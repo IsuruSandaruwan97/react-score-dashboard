@@ -1,0 +1,92 @@
+'use client'
+
+import { useEffect, useRef, useCallback, useState } from 'react'
+import { createClient } from '@/lib/supabase/client'
+import { broadcastScoreUpdate } from '@/lib/realtime'
+import type { ScoreUpdateBroadcast, ScoresMap } from '@/types'
+
+interface UseRealtimeScoresOptions {
+  eventId: string
+  roundId: string
+  initialScores?: ScoresMap
+  onScoreUpdate?: (playerId: string, criterionId: string, score: number) => void
+}
+
+export function useRealtimeScores({
+  eventId,
+  roundId,
+  initialScores = {},
+  onScoreUpdate,
+}: UseRealtimeScoresOptions) {
+  const [scores, setScores] = useState<ScoresMap>(initialScores)
+  const [flashingCells, setFlashingCells] = useState<Set<string>>(new Set())
+  const [isConnected, setIsConnected] = useState(true)
+  const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
+
+  const flashCell = useCallback((key: string) => {
+    setFlashingCells(prev => new Set(prev).add(key))
+    setTimeout(() => {
+      setFlashingCells(prev => {
+        const next = new Set(prev)
+        next.delete(key)
+        return next
+      })
+    }, 800)
+  }, [])
+
+  const updateScore = useCallback(
+    async (playerId: string, criterionId: string, score: number, updatedBy: string) => {
+      const supabase = createClient()
+      await supabase.from('scores').upsert(
+        {
+          player_id: playerId,
+          criterion_id: criterionId,
+          score,
+          updated_by: updatedBy,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'player_id,criterion_id' }
+      )
+
+      setScores(prev => ({ ...prev, [`${playerId}:${criterionId}`]: score }))
+
+      if (channelRef.current) {
+        broadcastScoreUpdate(channelRef.current, {
+          player_id: playerId,
+          criterion_id: criterionId,
+          score,
+          updated_by: updatedBy,
+        })
+      }
+    },
+    []
+  )
+
+  useEffect(() => {
+    setScores(initialScores)
+  }, [eventId, roundId])
+
+  useEffect(() => {
+    const supabase = createClient()
+    const channel = supabase.channel(`scores:${eventId}:${roundId}`)
+    channelRef.current = channel
+
+    channel
+      .on('broadcast', { event: 'SCORE_UPDATE' }, ({ payload }: { payload: ScoreUpdateBroadcast }) => {
+        const key = `${payload.player_id}:${payload.criterion_id}`
+        setScores(prev => ({ ...prev, [key]: payload.score }))
+        flashCell(key)
+        onScoreUpdate?.(payload.player_id, payload.criterion_id, payload.score)
+      })
+      .subscribe((status) => {
+        setIsConnected(status === 'SUBSCRIBED')
+      })
+
+    return () => {
+      supabase.removeChannel(channel)
+      channelRef.current = null
+    }
+  }, [eventId, roundId, flashCell, onScoreUpdate])
+
+  return { scores, setScores, updateScore, flashingCells, isConnected }
+}

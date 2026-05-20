@@ -1,0 +1,390 @@
+'use client'
+
+import { useState, useEffect, useCallback, useRef } from 'react'
+import Link from 'next/link'
+import { createClient } from '@/lib/supabase/client'
+import { Icon } from '@/components/ui/icons'
+import { Pagination } from '@/components/ui/pagination'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useToast } from '@/components/ui/toast'
+import { getInitials, getAvatarColor } from '@/lib/utils'
+import { useRealtimeScores } from '@/hooks/useRealtimeScores'
+import { usePresence } from '@/hooks/usePresence'
+import type { LeaderboardEntry } from '@/types'
+
+interface Criterion { id: string; name: string; max_score: number | null; order_index: number }
+interface Round { id: string; name: string; order_index: number; is_enabled: boolean; scoring_criteria: Criterion[] }
+interface EventData { id: string; name: string; banner_color: string; is_enabled: boolean; rounds: Round[] }
+interface AdminInfo { id: string; role: string; name: string }
+interface PlayerRow { id: string; field_values: Record<string, string | number>; created_at: string }
+
+const PAGE_SIZE = 15
+
+export function ScoreEntryClient({ event, admin }: { event: EventData; admin: AdminInfo }) {
+  const { toast } = useToast()
+  const rounds = event.rounds.sort((a, b) => a.order_index - b.order_index)
+  const firstEnabledRound = rounds.find(r => r.is_enabled)
+
+  const [activeRoundId, setActiveRoundId] = useState<string>(firstEnabledRound?.id ?? rounds[0]?.id ?? '')
+  const [players, setPlayers] = useState<PlayerRow[]>([])
+  const [total, setTotal] = useState(0)
+  const [page, setPage] = useState(1)
+  const [loading, setLoading] = useState(true)
+  const [savingState, setSavingState] = useState<'saved' | 'saving'>('saved')
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
+  const [editingCell, setEditingCell] = useState<{ playerId: string; criterionId: string } | null>(null)
+  const [inputValue, setInputValue] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const activeRound = rounds.find(r => r.id === activeRoundId)
+  const criteria = activeRound?.scoring_criteria.sort((a, b) => a.order_index - b.order_index) ?? []
+
+  const { scores, updateScore, flashingCells, isConnected } = useRealtimeScores({
+    eventId: event.id,
+    roundId: activeRoundId,
+  })
+
+  const { lockedCells, setEditing, clearEditing } = usePresence({
+    eventId: event.id,
+    roundId: activeRoundId,
+    criterionIds: criteria.map(c => c.id),
+    currentAdmin: { id: admin.id, name: admin.name },
+  })
+
+  const fetchPlayers = useCallback(async () => {
+    setLoading(true)
+    const supabase = createClient()
+    const from = (page - 1) * PAGE_SIZE
+    const to = from + PAGE_SIZE - 1
+
+    const { data, count } = await supabase
+      .from('players')
+      .select('id, field_values, created_at', { count: 'exact' })
+      .eq('event_id', event.id)
+      .order('created_at', { ascending: true })
+      .range(from, to)
+
+    setPlayers(data ?? [])
+    setTotal(count ?? 0)
+
+    // Load scores for this page
+    if (data && data.length > 0 && criteria.length > 0) {
+      const playerIds = data.map(p => p.id)
+      const criterionIds = criteria.map(c => c.id)
+      const { data: scoreData } = await supabase
+        .from('scores')
+        .select('player_id, criterion_id, score')
+        .in('player_id', playerIds)
+        .in('criterion_id', criterionIds)
+    }
+
+    setLoading(false)
+  }, [event.id, page, criteria.length, activeRoundId])
+
+  useEffect(() => { fetchPlayers() }, [fetchPlayers])
+  useEffect(() => { setPage(1) }, [activeRoundId])
+
+  // Fetch leaderboard
+  const fetchLeaderboard = useCallback(async () => {
+    if (!activeRoundId) return
+    const supabase = createClient()
+    const { data } = await supabase.rpc('get_round_leaderboard', {
+      p_round_id: activeRoundId,
+      p_limit: 10,
+    })
+    setLeaderboard(data ?? [])
+  }, [activeRoundId])
+
+  useEffect(() => { fetchLeaderboard() }, [fetchLeaderboard])
+
+  function startEdit(playerId: string, criterionId: string, currentScore: number | null) {
+    const cellKey = `${playerId}:${criterionId}`
+    if (lockedCells[cellKey]) return
+    setEditingCell({ playerId, criterionId })
+    setInputValue(currentScore != null ? String(currentScore) : '')
+    setEditing(playerId, criterionId)
+    setTimeout(() => inputRef.current?.focus(), 50)
+  }
+
+  async function commitEdit(playerId: string, criterionId: string) {
+    const num = parseInt(inputValue)
+    const score = isNaN(num) ? null : Math.max(0, num)
+
+    setEditingCell(null)
+    clearEditing()
+
+    if (score === null && inputValue.trim() !== '') return
+
+    setSavingState('saving')
+    if (saveTimer.current) clearTimeout(saveTimer.current)
+
+    const scoreValue = score ?? 0
+    await updateScore(playerId, criterionId, scoreValue, admin.id)
+
+    await fetch('/api/audit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'UPDATE',
+        targetType: 'score',
+        details: `Updated score for player ${playerId}, criterion ${criterionId}: ${scoreValue}`,
+      }),
+    })
+
+    saveTimer.current = setTimeout(() => {
+      setSavingState('saved')
+      fetchLeaderboard()
+    }, 800)
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent, playerId: string, criterionId: string) {
+    if (e.key === 'Enter') commitEdit(playerId, criterionId)
+    if (e.key === 'Escape') { setEditingCell(null); clearEditing() }
+  }
+
+  // Compute ranked players for current page
+  const rankedPlayers = [...players]
+    .map(p => ({
+      ...p,
+      total: criteria.reduce((s, c) => s + (scores[`${p.id}:${c.id}`] ?? 0), 0),
+    }))
+    .sort((a, b) => b.total - a.total)
+
+  return (
+    <div className="bb-grid-aside-r" style={{ gap: 18 }}>
+      <div className="col" style={{ gap: 14 }}>
+        {/* Header */}
+        <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+          <Link href={`/dashboard/events/${event.id}`} style={{ color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+            <Icon name="chevL" size={14} /> Back to event
+          </Link>
+          <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, flex: 1 }}>{event.name}</h2>
+          <span className={`badge ${savingState === 'saved' ? 'active' : 'gold'}`}>
+            {savingState === 'saved'
+              ? <><Icon name="check" size={11} /> All changes saved</>
+              : <><Icon name="refresh" size={11} /> Saving…</>}
+          </span>
+          {!isConnected && (
+            <span className="badge live">
+              <span className="pulse" /> Reconnecting…
+            </span>
+          )}
+        </div>
+
+        {/* Round tabs */}
+        <div className="row" style={{ gap: 6, padding: 4, background: 'var(--surface-soft)', borderRadius: 14, overflowX: 'auto', flexShrink: 0 }}>
+          {rounds.map((r, i) => (
+            <button
+              key={r.id}
+              onClick={() => r.is_enabled && setActiveRoundId(r.id)}
+              disabled={!r.is_enabled}
+              title={!r.is_enabled ? 'This round is not enabled' : ''}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8,
+                padding: '8px 14px', borderRadius: 10, border: 'none', cursor: r.is_enabled ? 'pointer' : 'not-allowed',
+                background: activeRoundId === r.id ? 'var(--coral)' : 'transparent',
+                color: activeRoundId === r.id ? 'white' : r.is_enabled ? 'var(--text-2)' : 'var(--text-mute)',
+                fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap',
+                opacity: r.is_enabled ? 1 : 0.5,
+                fontFamily: 'inherit',
+              }}
+            >
+              <span style={{ width: 22, height: 22, borderRadius: 6, background: activeRoundId === r.id ? 'rgba(255,255,255,0.2)' : 'var(--surface-2)', display: 'grid', placeItems: 'center', fontSize: 10, fontWeight: 800 }}>{i + 1}</span>
+              {r.name}
+              {!r.is_enabled && <Icon name="lock" size={12} />}
+            </button>
+          ))}
+        </div>
+
+        {/* Score grid or locked notice */}
+        {!activeRound?.is_enabled ? (
+          <div className="bb-card" style={{ textAlign: 'center', padding: 50 }}>
+            <Icon name="lock" size={22} style={{ color: 'var(--text-3)', marginBottom: 14 }} />
+            <h3 style={{ margin: '0 0 6px' }}>This round is not enabled</h3>
+            <p style={{ margin: 0, color: 'var(--text-3)', fontSize: 13 }}>Contact your Super Admin to enable it.</p>
+          </div>
+        ) : loading ? (
+          <div className="bb-card"><Skeleton height={300} /></div>
+        ) : players.length === 0 ? (
+          <div className="bb-card" style={{ textAlign: 'center', padding: 50 }}>
+            <Icon name="players" size={28} style={{ color: 'var(--text-3)', marginBottom: 12 }} />
+            <h3 style={{ margin: '0 0 6px' }}>No players yet</h3>
+            <p style={{ margin: 0, color: 'var(--text-3)', fontSize: 13 }}>Add players from the event detail page.</p>
+          </div>
+        ) : (
+          <>
+            <div className="bb-card flush bb-table-scroll">
+              <table className="bb-table" style={{ tableLayout: 'fixed', minWidth: 600 }}>
+                <colgroup>
+                  <col style={{ width: 60 }} />
+                  <col style={{ width: 160 }} />
+                  {criteria.map(c => <col key={c.id} />)}
+                  <col style={{ width: 80 }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Rank</th>
+                    <th>Player</th>
+                    {criteria.map(c => (
+                      <th key={c.id} style={{ textAlign: 'center' }}>
+                        {c.name}<br />
+                        <span style={{ fontSize: 9, color: 'var(--text-mute)', fontWeight: 400 }}>/ {c.max_score ?? '∞'}</span>
+                      </th>
+                    ))}
+                    <th style={{ textAlign: 'center', color: 'var(--coral)' }}>Total</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rankedPlayers.map((p, i) => (
+                    <tr key={p.id}>
+                      <td>
+                        <div style={{
+                          width: 28, height: 28, borderRadius: 8, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 800, margin: '0 auto',
+                          background: i === 0 ? 'linear-gradient(135deg,#f5b945,#c98a1c)' : i === 1 ? 'linear-gradient(135deg,#c8c8c8,#999)' : i === 2 ? 'linear-gradient(135deg,#cd7f32,#8b5a1e)' : 'var(--surface-2)',
+                          color: i < 3 ? '#2d1518' : 'var(--text-3)',
+                        }}>
+                          {i + 1}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="row" style={{ gap: 8 }}>
+                          <div className={`avatar ${getAvatarColor(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? ''))}`} style={{ width: 28, height: 28, fontSize: 10, flexShrink: 0 }}>
+                            {getInitials(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? 'P'))}
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {String(p.field_values['IGN'] ?? '—')}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {String(p.field_values['Full Name'] ?? '')}
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                      {criteria.map(c => {
+                        const cellKey = `${p.id}:${c.id}`
+                        const locked = lockedCells[cellKey]
+                        const isEditing = editingCell?.playerId === p.id && editingCell?.criterionId === c.id
+                        const flashing = flashingCells.has(cellKey)
+                        const score = scores[cellKey]
+
+                        return (
+                          <td
+                            key={c.id}
+                            style={{ textAlign: 'center', padding: 6 }}
+                            className={flashing ? 'cell-flash' : ''}
+                          >
+                            {locked ? (
+                              <div
+                                title={`Locked by ${locked}`}
+                                style={{
+                                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                                  padding: '4px 8px', borderRadius: 6,
+                                  background: 'var(--surface-soft)', cursor: 'not-allowed',
+                                  fontSize: 11, color: 'var(--text-3)',
+                                }}
+                              >
+                                <Icon name="lock" size={10} /> {locked.split(' ')[0]}
+                              </div>
+                            ) : isEditing ? (
+                              <input
+                                ref={inputRef}
+                                type="number"
+                                value={inputValue}
+                                onChange={e => setInputValue(e.target.value)}
+                                onBlur={() => commitEdit(p.id, c.id)}
+                                onKeyDown={e => handleKeyDown(e, p.id, c.id)}
+                                style={{
+                                  width: '100%', maxWidth: 80,
+                                  background: 'var(--surface)', border: '2px solid var(--coral)',
+                                  borderRadius: 8, padding: '4px 8px', textAlign: 'center',
+                                  color: 'var(--text)', fontSize: 14, fontWeight: 600,
+                                  outline: 'none',
+                                }}
+                                min={0}
+                                max={c.max_score ?? undefined}
+                              />
+                            ) : (
+                              <div
+                                onClick={() => startEdit(p.id, c.id, score ?? null)}
+                                style={{
+                                  padding: '5px 10px', borderRadius: 8, cursor: 'pointer',
+                                  background: score != null ? 'var(--surface-soft)' : 'transparent',
+                                  fontSize: 14, fontWeight: score != null ? 600 : 400,
+                                  color: score != null ? 'var(--text)' : 'var(--text-mute)',
+                                  minWidth: 40, display: 'inline-block',
+                                  transition: 'background 0.15s',
+                                }}
+                                title="Click to edit"
+                              >
+                                {score ?? '—'}
+                              </div>
+                            )}
+                          </td>
+                        )
+                      })}
+                      <td style={{ textAlign: 'center', fontSize: 16, fontWeight: 800, color: 'var(--coral)' }}>
+                        {p.total}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
+          </>
+        )}
+      </div>
+
+      {/* Right panel — live leaderboard */}
+      <div className="col" style={{ gap: 14 }}>
+        <div className="bb-card">
+          <div className="card-h"><h3>Live Leaderboard</h3></div>
+          {leaderboard.length === 0 ? (
+            <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No scores yet.</div>
+          ) : (
+            <div className="col" style={{ gap: 8 }}>
+              {leaderboard.map((entry, i) => (
+                <div key={entry.player_id} className="row" style={{ gap: 10, padding: '8px 12px', background: 'var(--surface-soft)', borderRadius: 10 }}>
+                  <span style={{
+                    width: 24, height: 24, borderRadius: '50%', display: 'grid', placeItems: 'center',
+                    fontSize: 11, fontWeight: 800, flexShrink: 0,
+                    background: i === 0 ? 'var(--gold)' : i === 1 ? '#c8c8c8' : i === 2 ? '#cd7f32' : 'var(--surface-2)',
+                    color: i < 3 ? '#2d1518' : 'var(--text-3)',
+                  }}>
+                    {i + 1}
+                  </span>
+                  <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>{entry.ign}</span>
+                  <span style={{ fontSize: 14, fontWeight: 800, color: 'var(--coral)' }}>{entry.total_score}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="bb-card">
+          <div className="card-h"><h3>Score Entry Tips</h3></div>
+          <div className="col" style={{ gap: 8, fontSize: 12, color: 'var(--text-3)' }}>
+            <div className="row" style={{ gap: 6 }}>
+              <Icon name="info" size={13} />
+              <span>Click any cell to edit</span>
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              <Icon name="check" size={13} />
+              <span>Press Enter or click away to save</span>
+            </div>
+            <div className="row" style={{ gap: 6 }}>
+              <Icon name="lock" size={13} />
+              <span>Locked cells are being edited by another admin</span>
+            </div>
+            <div className="row" style={{ gap: 6, color: 'var(--voxel)' }}>
+              <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--voxel)', flexShrink: 0 }} />
+              <span>Green flash = score updated in real time</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
