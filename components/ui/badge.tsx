@@ -2,15 +2,14 @@ import { cn } from '@/lib/utils'
 
 type BadgeVariant = 'default' | 'active' | 'disabled' | 'live' | 'sky' | 'gold' | 'plum'
 
-interface BadgeProps {
+interface BadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   variant?: BadgeVariant
   children: React.ReactNode
-  className?: string
 }
 
-export function Badge({ variant = 'default', children, className }: BadgeProps) {
+export function Badge({ variant = 'default', children, className, ...props }: BadgeProps) {
   return (
-    <span className={cn('badge', variant !== 'default' && variant, className)}>
+    <span className={cn('badge', variant !== 'default' && variant, className)} {...props}>
       {variant === 'live' && <span className="pulse" />}
       {children}
     </span>

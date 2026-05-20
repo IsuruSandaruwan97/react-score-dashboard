@@ -523,7 +523,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
                     </div>
                     <Badge variant={r.is_enabled ? 'active' : 'disabled'}>{r.is_enabled ? 'Active' : 'Disabled'}</Badge>
                     {isSuperAdmin && (
-                      <Toggle checked={r.is_enabled} onChange={(e) => { e.stopPropagation?.(); toggleRound(r) }} />
+                      <Toggle checked={r.is_enabled} onChange={() => toggleRound(r)} />
                     )}
                   </div>
                   {expandedRound === r.id && (

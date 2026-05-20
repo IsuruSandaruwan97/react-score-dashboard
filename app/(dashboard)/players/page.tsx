@@ -6,11 +6,11 @@ export default async function PlayersPage() {
   const admin = await requireCurrentAdmin()
   const supabase = createServiceClient()
 
-  // Fetch events for filter dropdown
+  // Fetch events for the top-level event selection cards.
   const { data: events } = await supabase
     .from('events')
-    .select('id, name, banner_color')
-    .order('name')
+    .select('id, name, description, banner_color, is_enabled, created_at, rounds:rounds(count), players:players(count)')
+    .order('created_at', { ascending: false })
 
   return <PlayersClient admin={admin} events={events ?? []} />
 }

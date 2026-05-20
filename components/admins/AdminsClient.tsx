@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Toggle } from '@/components/ui/toggle'
 import { Modal, ConfirmModal } from '@/components/ui/modal'
 import { Pagination } from '@/components/ui/pagination'
-import { Skeleton, TableSkeleton } from '@/components/ui/skeleton'
+import { TableSkeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
 import { getInitials, getAvatarColor, formatRelativeTime } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
@@ -171,29 +171,27 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
 
   return (
     <div className="bb-grid-aside-r">
-      <div className="col" style={{ gap: 18 }}>
-        {/* Filter bar */}
-        <div className="row" style={{ gap: 12 }}>
-          <div className="bb-search" style={{ flex: 1 }}>
+      <div className="col" style={{ gap: 14 }}>
+        <div className="admins-controls">
+          <div className="bb-search" style={{ flex: 1, padding: '9px 16px' }}>
             <Icon name="search" size={16} />
             <input placeholder="Search admins..." value={search} onChange={e => setSearch(e.target.value)} />
           </div>
           <button className="btn primary" onClick={() => setAddOpen(true)}>
-            <Icon name="plus" size={16} /> Add Admin
+            <Icon name="plus" size={14} /> Add Admin
           </button>
         </div>
 
-        {/* Table */}
         <div className="bb-card flush">
           <table className="bb-table">
             <thead>
               <tr>
                 <th>Admin</th>
-                <th>Email</th>
+                <th className="hide-mobile">Email</th>
                 <th>Status</th>
-                <th>Last Active</th>
-                <th>Joined</th>
-                <th>Actions</th>
+                <th className="hide-mobile">Last Active</th>
+                <th className="hide-mobile">Created On</th>
+                <th style={{ width: 140, textAlign: 'right' }}>Actions</th>
               </tr>
             </thead>
             {loading ? <TableSkeleton rows={5} cols={6} /> : (
@@ -203,22 +201,27 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
                 ) : admins.map(a => (
                   <tr key={a.id}>
                     <td>
-                      <div className="row" style={{ gap: 10 }}>
-                        <div className={`avatar ${getAvatarColor(a.name)}`}>{getInitials(a.name)}</div>
+                      <div className="row" style={{ gap: 12 }}>
+                        <div style={{ position: 'relative' }}>
+                          <div className={`avatar ${getAvatarColor(a.name)}`} style={{ width: 36, height: 36, fontSize: 12 }}>{getInitials(a.name)}</div>
+                          {a.is_active && (
+                            <span style={{ position: 'absolute', bottom: -1, right: -1, width: 10, height: 10, borderRadius: '50%', background: 'var(--voxel)', border: '2px solid var(--surface)' }} />
+                          )}
+                        </div>
                         <div>
-                          <div style={{ fontWeight: 600 }}>{a.name}</div>
-                          <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{a.role === 'super_admin' ? 'Super Admin' : 'Admin'}</div>
+                          <div style={{ fontSize: 13.5, fontWeight: 600, lineHeight: 1.2 }}>{a.name}</div>
+                          {a.role === 'super_admin' && <div style={{ fontSize: 9, fontWeight: 800, letterSpacing: '0.08em', color: 'var(--voxel)', marginTop: 3 }}>SUPER ADMIN</div>}
                         </div>
                       </div>
                     </td>
-                    <td className="muted">{a.email}</td>
+                    <td className="muted hide-mobile">{a.email}</td>
                     <td><Badge variant={a.is_active ? 'active' : 'disabled'}>{a.is_active ? 'Active' : 'Disabled'}</Badge></td>
-                    <td className="muted">{a.last_active_at ? formatDistanceToNow(new Date(a.last_active_at), { addSuffix: true }) : 'Never'}</td>
-                    <td className="muted">{new Date(a.createdAt).toLocaleDateString()}</td>
+                    <td className="muted hide-mobile">{a.last_active_at ? formatDistanceToNow(new Date(a.last_active_at), { addSuffix: true }) : 'Never'}</td>
+                    <td className="muted hide-mobile">{new Date(a.createdAt).toLocaleDateString()}</td>
                     <td>
-                      <div className="row" style={{ gap: 8 }}>
+                      <div className="row" style={{ gap: 8, justifyContent: 'flex-end' }}>
                         <Toggle checked={a.is_active} onChange={() => handleToggle(a)} disabled={togglingId === a.id} />
-                        <button className="btn sm ghost" onClick={() => openEdit(a)}><Icon name="edit" size={14} /></button>
+                        <button className="btn ghost icon-only" style={{ width: 30, height: 30 }} onClick={() => openEdit(a)}><Icon name="edit" size={12} /></button>
                       </div>
                     </td>
                   </tr>
@@ -230,33 +233,48 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
         <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
       </div>
 
-      {/* Right panel */}
       <div className="col" style={{ gap: 14 }}>
         <div className="bb-card">
-          <div className="card-h"><h3>Admin Activity</h3></div>
-          <div className="col" style={{ gap: 10 }}>
-            <div className="row" style={{ justifyContent: 'space-between', fontSize: 14 }}>
-              <span className="muted">Active</span><b style={{ color: 'var(--voxel)' }}>{activeCount}</b>
+          <div className="card-h"><h3>Admin Overview</h3></div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+            <div style={{ padding: 14, background: 'rgba(107,206,77,0.12)', borderRadius: 12, textAlign: 'center' }}>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--voxel)' }}>{activeCount}</div>
+              <div className="muted" style={{ fontSize: 11 }}>Active</div>
             </div>
-            <div className="row" style={{ justifyContent: 'space-between', fontSize: 14 }}>
-              <span className="muted">Disabled</span><b style={{ color: 'var(--text-3)' }}>{disabledCount}</b>
+            <div style={{ padding: 14, background: 'var(--surface-soft)', borderRadius: 12, textAlign: 'center' }}>
+              <div style={{ fontSize: 24, fontWeight: 800, color: 'var(--text-3)' }}>{disabledCount}</div>
+              <div className="muted" style={{ fontSize: 11 }}>Disabled</div>
             </div>
-            <div className="divider" />
-            <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-3)', marginBottom: 6 }}>RECENTLY ACTIVE</div>
+          </div>
+        </div>
+
+        <div className="bb-card">
+          <div className="card-h"><h3>Recently Active</h3></div>
+          <div className="col" style={{ gap: 12 }}>
             {recentlyActive.map(a => (
               <div key={a.id} className="row" style={{ gap: 10 }}>
-                <div className={`avatar ${getAvatarColor(a.name)}`} style={{ width: 28, height: 28, fontSize: 11 }}>{getInitials(a.name)}</div>
+                <div className={`avatar ${getAvatarColor(a.name)}`} style={{ width: 32, height: 32 }}>{getInitials(a.name)}</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 13, fontWeight: 600 }}>{a.name}</div>
-                  <div style={{ fontSize: 11, color: 'var(--text-3)' }}>
-                    {a.last_active_at ? formatDistanceToNow(new Date(a.last_active_at), { addSuffix: true }) : 'Never'}
-                  </div>
+                  <div className="muted" style={{ fontSize: 11 }}>{a.role === 'super_admin' ? 'Super Admin' : 'Admin'}</div>
                 </div>
+                <span className="muted" style={{ fontSize: 11 }}>{a.last_active_at ? formatDistanceToNow(new Date(a.last_active_at), { addSuffix: true }) : 'Never'}</span>
               </div>
             ))}
+            {recentlyActive.length === 0 && (
+              <div className="muted" style={{ fontSize: 13 }}>No recent activity.</div>
+            )}
           </div>
         </div>
       </div>
+
+      <style>{`
+        .admins-controls { display: flex; gap: 10px; align-items: center; }
+        @media (max-width: 720px) {
+          .admins-controls { flex-wrap: wrap; }
+          .admins-controls > .bb-search { flex: 1 1 100% !important; min-width: 0 !important; }
+        }
+      `}</style>
 
       {/* Add Admin Modal */}
       <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Admin"

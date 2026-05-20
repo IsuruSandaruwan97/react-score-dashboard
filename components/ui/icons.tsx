@@ -1,6 +1,6 @@
 import React from 'react'
 
-interface IconProps extends React.SVGAttributes<SVGElement> {
+interface IconProps extends Omit<React.SVGAttributes<SVGElement>, 'stroke'> {
   name: string
   size?: number
   stroke?: number
@@ -36,6 +36,7 @@ export function Icon({ name, size = 18, stroke = 1.8, ...rest }: IconProps) {
     chevU: <path d="m6 15 6-6 6 6"/>,
     arrowR: <><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></>,
     plus: <><path d="M12 5v14M5 12h14"/></>,
+    minus: <><path d="M5 12h14"/></>,
     x: <><path d="M18 6 6 18M6 6l12 12"/></>,
     check: <path d="M5 13l4 4L19 7"/>,
     eye: <><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></>,

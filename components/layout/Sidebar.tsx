@@ -1,6 +1,6 @@
 'use client'
 import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { usePathname } from 'next/navigation'
 import { Icon } from '@/components/ui/icons'
 import { getInitials } from '@/lib/utils'
 import type { Admin } from '@/types'

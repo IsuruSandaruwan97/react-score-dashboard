@@ -24,8 +24,9 @@ export function GlobalPresenceRail({ admin }: Props) {
     onPresenceChange: handlePresenceChange,
   })
 
-  const others = presences.filter(p => p.admin_id !== admin.id)
-  const onlineCount = others.length
+  const onlineAdmins = Array.from(new Map(presences.map(p => [p.admin_id, p])).values())
+  const others = onlineAdmins.filter(p => p.admin_id !== admin.id)
+  const onlineCount = onlineAdmins.length
 
   const meInitials = getInitials(admin.name)
   const meColor = getAvatarColor(admin.name)
@@ -42,7 +43,7 @@ export function GlobalPresenceRail({ admin }: Props) {
 
       <div className="bb-rail-section" title={`${onlineCount} admin${onlineCount !== 1 ? 's' : ''} online`}>
         <Icon name="players" size={20} />
-        {onlineCount > 0 && <span className="count">{onlineCount}</span>}
+        <span className="count">{onlineCount}</span>
       </div>
 
       {others.map(p => {
@@ -64,6 +65,10 @@ export function GlobalPresenceRail({ admin }: Props) {
           </div>
         )
       })}
+
+      <div className="bb-rail-section" style={{ position: 'relative', marginTop: 18 }}>
+        <Icon name="chat" size={20} />
+      </div>
     </>
   )
 }

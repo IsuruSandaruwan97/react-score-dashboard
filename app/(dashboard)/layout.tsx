@@ -37,8 +37,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
             {children}
           </main>
           <RightPanel>
-              <GlobalPresenceRail admin={admin as Admin} />
-            </RightPanel>
+            <GlobalPresenceRail admin={admin as Admin} />
+          </RightPanel>
         </div>
       </div>
     </AdminProvider>

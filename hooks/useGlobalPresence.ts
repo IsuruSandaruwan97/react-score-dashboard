@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import type { PresenceState, AdminRole } from '@/types'
 
@@ -11,6 +11,27 @@ interface UseGlobalPresenceOptions {
   currentEventId?: string | null
   currentEventName?: string | null
   onPresenceChange?: (presences: PresenceState[]) => void
+}
+
+let presenceSnapshot: PresenceState[] = []
+const presenceListeners = new Set<() => void>()
+
+function setPresenceSnapshot(next: PresenceState[]) {
+  presenceSnapshot = next
+  presenceListeners.forEach(listener => listener())
+}
+
+function subscribePresence(listener: () => void) {
+  presenceListeners.add(listener)
+  return () => presenceListeners.delete(listener)
+}
+
+function getPresenceSnapshot() {
+  return presenceSnapshot
+}
+
+export function useGlobalPresenceSnapshot() {
+  return useSyncExternalStore(subscribePresence, getPresenceSnapshot, getPresenceSnapshot)
 }
 
 export function useGlobalPresence({
@@ -32,6 +53,7 @@ export function useGlobalPresence({
       .on('presence', { event: 'sync' }, () => {
         const state = channel.presenceState<PresenceState>()
         const presences = Object.values(state).flat()
+        setPresenceSnapshot(presences)
         onPresenceChange?.(presences)
       })
       .subscribe(async (status) => {

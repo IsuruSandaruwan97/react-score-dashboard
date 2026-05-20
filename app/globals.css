@@ -100,7 +100,7 @@ a {
 }
 .bb-shell {
   width: 100%;
-  max-width: 1500px;
+  max-width: 1600px;
   background: var(--shell);
   border-radius: var(--r-xl);
   display: grid;
@@ -219,7 +219,7 @@ a {
 /* === Top bar === */
 .bb-topbar {
   display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 14px;
 }
@@ -922,6 +922,58 @@ textarea.input {
 .muted {
   color: var(--text-3);
 }
+
+.bbnum {
+  display: inline-flex;
+  align-items: stretch;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  overflow: hidden;
+  transition: border 0.15s;
+  width: 100%;
+}
+.bbnum:focus-within {
+  border-color: var(--coral);
+}
+.bbnum-btn {
+  width: 38px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.bbnum-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--coral);
+}
+.bbnum-btn:disabled {
+  color: var(--text-mute);
+  cursor: not-allowed;
+}
+.bbnum-btn:first-child {
+  border-right: 1px solid var(--border);
+}
+.bbnum-btn:last-child {
+  border-left: 1px solid var(--border);
+}
+.bbnum-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: var(--text);
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  padding: 0 4px;
+}
 .mute {
   color: var(--text-3);
 }
@@ -1092,25 +1144,12 @@ textarea.input {
     gap: 14px !important;
   }
   .bb-topbar {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas:
-      "greet actions"
-      "search search";
+    grid-template-columns: minmax(0, 1fr);
     gap: 10px;
     align-items: center;
   }
   .bb-greet {
-    grid-area: greet;
     min-width: 0;
-  }
-  .bb-top-actions {
-    grid-area: actions;
-  }
-  .bb-search {
-    grid-area: search;
-    max-width: none;
-    min-width: 0;
-    padding: 8px 14px;
   }
   .bb-greet h1 {
     font-size: 16px;
