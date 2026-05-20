@@ -7,12 +7,12 @@ import type { Admin } from '@/types'
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Dashboard', icon: 'home', href: '/dashboard' },
-  { id: 'events', label: 'Events', icon: 'events', href: '/dashboard/events' },
-  { id: 'players', label: 'Players', icon: 'players', href: '/dashboard/players' },
-  { id: 'scores', label: 'Scores', icon: 'scores', href: '/dashboard/events' },
-  { id: 'admins', label: 'Admins', icon: 'admins', href: '/dashboard/admins', superOnly: true },
-  { id: 'audit', label: 'Audit Log', icon: 'audit', href: '/dashboard/audit-log' },
-  { id: 'settings', label: 'Settings', icon: 'settings', href: '/dashboard/settings' },
+  { id: 'events', label: 'Events', icon: 'events', href: '/events' },
+  { id: 'players', label: 'Players', icon: 'players', href: '/players' },
+  { id: 'scores', label: 'Scores', icon: 'scores', href: '/events' },
+  { id: 'admins', label: 'Admins', icon: 'admins', href: '/admins', superOnly: true },
+  { id: 'audit', label: 'Audit Log', icon: 'audit', href: '/audit-log' },
+  { id: 'settings', label: 'Settings', icon: 'settings', href: '/settings' },
 ]
 
 interface SidebarProps {
@@ -49,7 +49,7 @@ export function Sidebar({ admin, onLogout }: SidebarProps) {
         <Icon name="logout" size={19} />
         <span className="tip">Sign out</span>
       </button>
-      <Link href="/dashboard/profile" className="bb-nav-avatar" title={admin.name}>
+      <Link href="/profile" className="bb-nav-avatar" title={admin.name}>
         {getInitials(admin.name)}
       </Link>
     </nav>

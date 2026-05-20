@@ -452,7 +452,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
             <div style={{ position: 'absolute', inset: 0, backgroundImage: 'linear-gradient(rgba(255,255,255,0.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.07) 1px, transparent 1px)', backgroundSize: '24px 24px' }} />
             <div style={{ position: 'absolute', width: 64, height: 64, top: 22, right: 80, background: 'linear-gradient(135deg, #2d1518, #41201f)', borderRadius: 10, transform: 'rotate(-10deg)', boxShadow: '0 6px 14px -4px rgba(0,0,0,0.35), inset 0 -5px 0 rgba(0,0,0,0.18)' }} />
             <div style={{ position: 'absolute', width: 48, height: 48, top: 50, right: 30, background: 'linear-gradient(135deg, rgba(255,255,255,0.95), rgba(255,255,255,0.7))', borderRadius: 10, transform: 'rotate(15deg)', boxShadow: '0 6px 14px -4px rgba(0,0,0,0.35), inset 0 -5px 0 rgba(0,0,0,0.18)' }} />
-            <Link href="/dashboard/events" className="btn ghost sm" style={{ position: 'absolute', top: 16, left: 16, background: 'rgba(0,0,0,0.3)', color: 'white', borderColor: 'transparent' }}>
+            <Link href="/events" className="btn ghost sm" style={{ position: 'absolute', top: 16, left: 16, background: 'rgba(0,0,0,0.3)', color: 'white', borderColor: 'transparent' }}>
               <Icon name="chevL" size={12} /> Events
             </Link>
           </div>
@@ -477,7 +477,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
                 </Badge>
                 {isSuperAdmin && (
                   <div className="row" style={{ gap: 8 }}>
-                    <Link href={`/dashboard/events/${event.id}/edit`} className="btn ghost sm">
+                    <Link href={`/events/${event.id}/edit`} className="btn ghost sm">
                       <Icon name="edit" size={12} /> Edit Event
                     </Link>
                     <button
@@ -536,7 +536,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
                       {isSuperAdmin && (
                         <Toggle checked={r.is_enabled} onChange={() => toggleRound(r)} />
                       )}
-                      <Link href={`/dashboard/events/${event.id}?tab=scores`} className="link" style={{ fontSize: 12, color: 'var(--coral)' }}>
+                      <Link href={`/events/${event.id}?tab=scores`} className="link" style={{ fontSize: 12, color: 'var(--coral)' }}>
                         View Scores
                       </Link>
                     </div>
@@ -745,7 +745,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
               <button className="btn" style={{ width: '100%' }} onClick={exportScores}>
                 <Icon name="download" size={14} /> Export Scores
               </button>
-              <Link href={`/dashboard/events/${event.id}/edit`} className="btn ghost" style={{ width: '100%', textAlign: 'center' }}>
+              <Link href={`/events/${event.id}/edit`} className="btn ghost" style={{ width: '100%', textAlign: 'center' }}>
                 <Icon name="edit" size={14} /> Edit Event
               </Link>
             </div>
@@ -1085,7 +1085,7 @@ function ScoreTabContent({
           </div>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
             <Pagination page={page} pageSize={PAGE} total={total} onChange={setPage} />
-            <Link href={`/dashboard/events/${event.id}/scores`} className="btn primary sm">
+            <Link href={`/events/${event.id}/scores`} className="btn primary sm">
               <Icon name="edit" size={14} /> Enter Scores
             </Link>
           </div>

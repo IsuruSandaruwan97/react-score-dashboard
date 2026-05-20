@@ -1,31 +1,17 @@
-import { redirect } from 'next/navigation'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/server'
+import { requireCurrentAdmin } from '@/lib/auth/server'
 import { ProfileClient } from '@/components/profile/ProfileClient'
 
 export default async function ProfilePage() {
-  const reqHeaders = await headers()
-  const session = await auth.api.getSession({ headers: reqHeaders })
-  if (!session?.user) redirect('/login')
-
+  const admin = await requireCurrentAdmin()
   const supabase = createServiceClient()
 
-  const [{ data: admin }, { data: loginHistory }] = await Promise.all([
-    supabase
-      .from('user')
-      .select('*')
-      .eq('id', session.user.id)
-      .single(),
-    supabase
-      .from('audit_logs')
-      .select('*')
-      .eq('action', 'LOGIN')
-      .order('created_at', { ascending: false })
-      .limit(10),
-  ])
-
-  if (!admin) redirect('/login')
+  const { data: loginHistory } = await supabase
+    .from('audit_logs')
+    .select('*')
+    .eq('action', 'LOGIN')
+    .order('created_at', { ascending: false })
+    .limit(10)
 
   // Filter to this admin's logs
   const myHistory = (loginHistory ?? []).filter(

@@ -148,7 +148,7 @@ export function EventsClient({ admin }: { admin: Admin }) {
             <option value="disabled">Disabled</option>
           </select>
           {isSuperAdmin && (
-            <Link href="/dashboard/events/create" className="btn primary">
+            <Link href="/events/create" className="btn primary">
               <Icon name="plus" size={16} /> Create Event
             </Link>
           )}
@@ -173,7 +173,7 @@ export function EventsClient({ admin }: { admin: Admin }) {
               {search || statusFilter !== 'all' ? 'No events match your filters.' : 'Create your first event to get started.'}
             </div>
             {isSuperAdmin && !search && statusFilter === 'all' && (
-              <Link href="/dashboard/events/create" className="btn primary" style={{ marginTop: 8 }}>
+              <Link href="/events/create" className="btn primary" style={{ marginTop: 8 }}>
                 <Icon name="plus" size={16} /> Create Event
               </Link>
             )}
@@ -209,7 +209,7 @@ export function EventsClient({ admin }: { admin: Admin }) {
                     )}
                   </div>
                   {/* Actions */}
-                  <Link href={`/dashboard/events/${event.id}`} className="btn sm ghost" style={{ textAlign: 'center', marginTop: 'auto' }}>
+                  <Link href={`/events/${event.id}`} className="btn sm ghost" style={{ textAlign: 'center', marginTop: 'auto' }}>
                     View Details &rarr;
                   </Link>
                 </div>

@@ -156,7 +156,7 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
       <div className="col" style={{ gap: 14 }}>
         {/* Header */}
         <div className="row" style={{ gap: 12, alignItems: 'center' }}>
-          <Link href={`/dashboard/events/${event.id}`} style={{ color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
+          <Link href={`/events/${event.id}`} style={{ color: 'var(--text-3)', display: 'flex', alignItems: 'center', gap: 4, fontSize: 13 }}>
             <Icon name="chevL" size={14} /> Back to event
           </Link>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, flex: 1 }}>{event.name}</h2>

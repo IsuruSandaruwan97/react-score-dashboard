@@ -1,8 +1,5 @@
 import Link from 'next/link'
 import { createServiceClient } from '@/lib/supabase/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { redirect } from 'next/navigation'
 import { Icon } from '@/components/ui/icons'
 import { Badge, ActionTag } from '@/components/ui/badge'
 import { formatRelativeTime } from '@/lib/utils'
@@ -10,10 +7,6 @@ import type { AuditLog } from '@/types'
 import { format } from 'date-fns'
 
 export default async function DashboardPage() {
-  const reqHeaders = await headers()
-  const session = await auth.api.getSession({ headers: reqHeaders })
-  if (!session?.user) redirect('/login')
-
   const supabase = createServiceClient()
 
   const [
@@ -84,7 +77,7 @@ export default async function DashboardPage() {
           <div className="bb-card flush">
             <div className="card-h" style={{ padding: '20px 22px 0' }}>
               <h3>Recent Events</h3>
-              <Link href="/dashboard/events" className="link">
+              <Link href="/events" className="link">
                 View All <Icon name="arrowR" size={14} />
               </Link>
             </div>
@@ -136,7 +129,7 @@ export default async function DashboardPage() {
                           </Badge>
                         </td>
                         <td>
-                          <Link href={`/dashboard/events/${e.id as string}`} className="btn sm ghost">
+                          <Link href={`/events/${e.id as string}`} className="btn sm ghost">
                             View →
                           </Link>
                         </td>
@@ -152,7 +145,7 @@ export default async function DashboardPage() {
           <div className="bb-card">
             <div className="card-h">
               <h3>Recent Activity</h3>
-              <Link href="/dashboard/audit-log" className="link">
+              <Link href="/audit-log" className="link">
                 View Full Audit Log <Icon name="arrowR" size={14} />
               </Link>
             </div>

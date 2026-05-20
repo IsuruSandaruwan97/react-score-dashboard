@@ -44,7 +44,7 @@ export function TopBar({ title, admin }: TopBarProps) {
           <Icon name="bell" size={18} />
           <span className="dot" />
         </button>
-        <Link href="/dashboard/profile" className="bb-icon-btn" style={{ textDecoration: 'none' }}>
+        <Link href="/profile" className="bb-icon-btn" style={{ textDecoration: 'none' }}>
           <Icon name="players" size={18} />
         </Link>
       </div>

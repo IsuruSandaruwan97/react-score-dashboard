@@ -205,7 +205,7 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
         })
 
         toast('Event updated!')
-        router.push(`/dashboard/events/${eventId}`)
+        router.push(`/events/${eventId}`)
       } else {
         // Insert event
         const { data: event, error: evErr } = await supabase
@@ -243,7 +243,7 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
         })
 
         toast('Event created successfully!')
-        router.push(`/dashboard/events/${event.id}`)
+        router.push(`/events/${event.id}`)
       }
     } catch (err) {
       toast(err instanceof Error ? err.message : `Failed to ${mode} event`, 'error')

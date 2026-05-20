@@ -1,22 +1,8 @@
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { redirect } from 'next/navigation'
-import { createServiceClient } from '@/lib/supabase/server'
+import { requireSuperAdmin } from '@/lib/auth/server'
 import { AdminsClient } from '@/components/admins/AdminsClient'
 
 export default async function AdminsPage() {
-  const reqHeaders = await headers()
-  const session = await auth.api.getSession({ headers: reqHeaders })
-  if (!session?.user) redirect('/login')
-
-  const supabase = createServiceClient()
-  const { data: admin } = await supabase
-    .from('user')
-    .select('id, role, name')
-    .eq('id', session.user.id)
-    .single()
-
-  if (!admin || admin.role !== 'super_admin') redirect('/dashboard')
+  const admin = await requireSuperAdmin()
 
   return <AdminsClient currentAdmin={admin} />
 }
