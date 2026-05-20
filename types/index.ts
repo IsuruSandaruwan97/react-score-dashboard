@@ -59,6 +59,7 @@ export interface PlayerFieldDefinition {
   field_name: string
   field_type: 'text' | 'email' | 'number' | 'url'
   is_required: boolean
+  is_primary: boolean
   order_index: number
   created_at: string
 }

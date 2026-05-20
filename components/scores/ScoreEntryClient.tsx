@@ -20,7 +20,7 @@ interface PlayerRow { id: string; field_values: Record<string, string | number>;
 
 const PAGE_SIZE = 15
 
-export function ScoreEntryClient({ event, admin, cursorTrackingEnabled }: { event: EventData; admin: AdminInfo; cursorTrackingEnabled: boolean }) {
+export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryField }: { event: EventData; admin: AdminInfo; cursorTrackingEnabled: boolean; primaryField: string | null }) {
   const { toast } = useToast()
   const rounds = event.rounds.sort((a, b) => a.order_index - b.order_index)
   const firstEnabledRound = rounds.find(r => r.is_enabled)
@@ -126,7 +126,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled }: { even
     await updateScore(playerId, criterionId, scoreValue, admin.id)
 
     const player = players.find(p => p.id === playerId)
-    const playerLabel = player ? resolvePlayerLabel(player.field_values) : playerId
+    const playerLabel = player ? resolvePlayerLabel(player.field_values, primaryField) : playerId
     const criterionLabel = criteria.find(c => c.id === criterionId)?.name ?? criterionId
 
     await fetch('/api/audit', {
@@ -271,15 +271,12 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled }: { even
                       </td>
                       <td>
                         <div className="row" style={{ gap: 8 }}>
-                          <div className={`avatar ${getAvatarColor(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? ''))}`} style={{ width: 28, height: 28, fontSize: 10, flexShrink: 0 }}>
-                            {getInitials(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? 'P'))}
+                          <div className={`avatar ${getAvatarColor(resolvePlayerLabel(p.field_values, primaryField))}`} style={{ width: 28, height: 28, fontSize: 10, flexShrink: 0 }}>
+                            {getInitials(resolvePlayerLabel(p.field_values, primaryField))}
                           </div>
                           <div style={{ minWidth: 0 }}>
                             <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {String(p.field_values['IGN'] ?? '—')}
-                            </div>
-                            <div style={{ fontSize: 11, color: 'var(--text-3)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                              {String(p.field_values['Full Name'] ?? '')}
+                              {resolvePlayerLabel(p.field_values, primaryField)}
                             </div>
                           </div>
                         </div>
@@ -411,20 +408,24 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled }: { even
   )
 }
 
-function resolvePlayerLabel(fieldValues: Record<string, string | number>): string {
+function resolvePlayerLabel(fieldValues: Record<string, string | number>, primaryField: string | null): string {
+  // Use the configured primary field first
+  if (primaryField && fieldValues[primaryField] != null && String(fieldValues[primaryField]).trim()) {
+    return String(fieldValues[primaryField])
+  }
+
   const entries = Object.entries(fieldValues)
 
-  // Prefer a name-like field (Full Name, IGN, Name, …)
+  // Fallback: prefer a name-like field (Full Name, IGN, Name, …)
   const nameEntry = entries.find(([key]) => /name|ign/i.test(key))
   if (nameEntry && String(nameEntry[1]).trim()) return String(nameEntry[1])
 
-  // Fall back to an email-like field (by key or by value pattern)
+  // Fallback: email-like field
   const emailEntry = entries.find(
     ([key, val]) => /email/i.test(key) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val))
   )
   if (emailEntry && String(emailEntry[1]).trim()) return String(emailEntry[1])
 
-  // Last resort: second field value, then first
   const fallback = entries[1] ?? entries[0]
   return fallback ? String(fallback[1]) : 'Unknown'
 }

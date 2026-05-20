@@ -12,7 +12,7 @@ export default async function ScoreEntryPage({ params }: Props) {
   const admin = await requireCurrentAdmin()
   const supabase = createServiceClient()
 
-  const [{ data: event }, { data: siteConfig }] = await Promise.all([
+  const [{ data: event }, { data: siteConfig }, { data: fieldDefs }] = await Promise.all([
     supabase
       .from('events')
       .select(`
@@ -22,15 +22,19 @@ export default async function ScoreEntryPage({ params }: Props) {
       .eq('id', id)
       .single(),
     supabase.from('site_config').select('cursor_tracking_enabled').limit(1).single(),
+    supabase.from('player_field_definitions').select('field_name, is_primary').eq('event_id', id).order('order_index'),
   ])
 
   if (!event) notFound()
+
+  const primaryField = (fieldDefs ?? []).find(f => f.is_primary)?.field_name ?? null
 
   return (
     <ScoreEntryClient
       event={event as never}
       admin={admin}
       cursorTrackingEnabled={siteConfig?.cursor_tracking_enabled ?? false}
+      primaryField={primaryField}
     />
   )
 }

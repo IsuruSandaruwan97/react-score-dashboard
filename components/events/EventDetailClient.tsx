@@ -32,7 +32,7 @@ interface EventData {
 }
 interface Admin { id: string; role: string; name: string }
 interface PlayerRow { id: string; field_values: Record<string, string | number>; added_by: string; adder_name?: string; created_at: string }
-interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; order_index: number }
+interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; order_index: number }
 
 const PAGE_SIZE = 20
 
@@ -876,40 +876,23 @@ function ScoreTabContent({
   useEffect(() => {
     if (!activeRound) return
     setLoading(true)
-    const supabase = createClient()
-    const from = (page - 1) * PAGE
-    const to = from + PAGE - 1
 
-    supabase
-      .from('players')
-      .select('id, field_values, added_by, created_at', { count: 'exact' })
-      .eq('event_id', event.id)
-      .range(from, to)
-      .then(async ({ data, count }) => {
-        setPlayers(data ?? [])
-        setTotal(count ?? 0)
-
-        if (round && data && data.length > 0) {
-          const criterionIds = round.scoring_criteria.map(c => c.id)
-          const playerIds = data.map(p => p.id)
-          const { data: scoreData } = await supabase
-            .from('scores')
-            .select('player_id, criterion_id, score')
-            .in('player_id', playerIds)
-            .in('criterion_id', criterionIds)
-
-          const map: Record<string, number | null> = {}
-          for (const s of scoreData ?? []) {
-            map[`${s.player_id}:${s.criterion_id}`] = s.score
-          }
-          setScores(map)
-        }
-        setLoading(false)
+    const q = new URLSearchParams({ eventId: event.id, page: String(page), pageSize: String(PAGE) })
+    Promise.all([
+      fetch(`/api/players?${q}`).then(r => r.json()),
+      fetch(`/api/scores?roundId=${activeRound}`).then(r => r.json()),
+    ])
+      .then(([playersRes, scoresRes]) => {
+        setPlayers(playersRes.players ?? [])
+        setTotal(playersRes.total ?? 0)
+        setScores(scoresRes.scores ?? {})
       })
-  }, [event.id, activeRound, page, round])
+      .catch(() => { setPlayers([]); setTotal(0); setScores({}) })
+      .finally(() => setLoading(false))
+  }, [event.id, activeRound, page])
 
   const criteria = round?.scoring_criteria.sort((a, b) => a.order_index - b.order_index) ?? []
-  const nameField = fieldDefs.find(f => f.field_name === 'Full Name' || f.field_name === 'IGN')
+  const primaryField = fieldDefs.find(f => f.is_primary)?.field_name ?? null
 
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -982,14 +965,11 @@ function ScoreTabContent({
                       </td>
                       <td>
                         <div className="row" style={{ gap: 10 }}>
-                          <div className={`avatar ${getAvatarColor(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? ''))}`} style={{ width: 30, height: 30, fontSize: 11 }}>
-                            {getInitials(String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? 'P'))}
+                          <div className={`avatar ${getAvatarColor(resolveLabel(p.field_values, primaryField))}`} style={{ width: 30, height: 30, fontSize: 11 }}>
+                            {getInitials(resolveLabel(p.field_values, primaryField))}
                           </div>
                           <div>
-                            <div style={{ fontSize: 13, fontWeight: 600 }}>{String(p.field_values['IGN'] ?? p.field_values['Full Name'] ?? '—')}</div>
-                            {nameField && p.field_values['Full Name'] !== p.field_values['IGN'] && (
-                              <div style={{ fontSize: 11, color: 'var(--text-3)' }}>{String(p.field_values['Full Name'] ?? '')}</div>
-                            )}
+                            <div style={{ fontSize: 13, fontWeight: 600 }}>{resolveLabel(p.field_values, primaryField)}</div>
                           </div>
                         </div>
                       </td>
@@ -1016,4 +996,15 @@ function ScoreTabContent({
       )}
     </div>
   )
+}
+
+function resolveLabel(fieldValues: Record<string, string | number>, primaryField: string | null): string {
+  if (primaryField && fieldValues[primaryField] != null && String(fieldValues[primaryField]).trim()) {
+    return String(fieldValues[primaryField])
+  }
+  const entries = Object.entries(fieldValues)
+  const nameEntry = entries.find(([key]) => /name|ign/i.test(key))
+  if (nameEntry && String(nameEntry[1]).trim()) return String(nameEntry[1])
+  const fallback = entries[0]
+  return fallback ? String(fallback[1]) : '—'
 }

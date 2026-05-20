@@ -17,7 +17,7 @@ export default async function EditEventPage({ params }: Props) {
     .select(`
       id, name, description, banner_color, is_enabled,
       rounds:rounds(id, name, order_index, scoring_criteria(id, name, max_score, order_index)),
-      field_defs:player_field_definitions(id, field_name, field_type, is_required, order_index)
+      field_defs:player_field_definitions(id, field_name, field_type, is_required, is_primary, order_index)
     `)
     .eq('id', id)
     .single()

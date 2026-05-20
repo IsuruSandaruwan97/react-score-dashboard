@@ -9,15 +9,15 @@ interface Admin { id: string; role: string; name: string }
 
 interface Criterion { id?: string; name: string; maxScore: string }
 interface RoundConfig { id?: string; name: string; criteria: Criterion[] }
-interface FieldDef { id?: string; fieldName: string; fieldType: 'text' | 'email' | 'number' | 'url'; isRequired: boolean }
+interface FieldDef { id?: string; fieldName: string; fieldType: 'text' | 'email' | 'number' | 'url'; isRequired: boolean; isPrimary: boolean }
 
 const BANNER_COLORS = ['#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#2980b9', '#8e44ad', '#2c3e50', '#1abc9c']
 const FIELD_TYPES = ['text', 'email', 'number', 'url'] as const
 
 const DEFAULT_FIELDS: FieldDef[] = [
-  { fieldName: 'Full Name', fieldType: 'text', isRequired: true },
-  { fieldName: 'Email', fieldType: 'email', isRequired: true },
-  { fieldName: 'IGN', fieldType: 'text', isRequired: true },
+  { fieldName: 'Full Name', fieldType: 'text', isRequired: true, isPrimary: false },
+  { fieldName: 'Email', fieldType: 'email', isRequired: true, isPrimary: false },
+  { fieldName: 'IGN', fieldType: 'text', isRequired: true, isPrimary: true },
 ]
 
 interface InitialEvent {
@@ -31,7 +31,7 @@ interface InitialEvent {
     order_index: number
     scoring_criteria: Array<{ id: string; name: string; max_score: number | null; order_index: number }>
   }>
-  field_defs: Array<{ id: string; field_name: string; field_type: string; is_required: boolean; order_index: number }>
+  field_defs: Array<{ id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; order_index: number }>
 }
 
 interface Props { admin: Admin; mode: 'create' | 'edit'; eventId?: string; initialEvent?: InitialEvent }
@@ -68,7 +68,7 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
     initialEvent?.field_defs && initialEvent.field_defs.length > 0
       ? initialEvent.field_defs
           .sort((a, b) => a.order_index - b.order_index)
-          .map(f => ({ id: f.id, fieldName: f.field_name, fieldType: f.field_type as 'text' | 'email' | 'number' | 'url', isRequired: f.is_required }))
+          .map(f => ({ id: f.id, fieldName: f.field_name, fieldType: f.field_type as 'text' | 'email' | 'number' | 'url', isRequired: f.is_required, isPrimary: f.is_primary }))
       : [...DEFAULT_FIELDS]
   )
 
@@ -138,7 +138,11 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
   }
 
   function addField() {
-    setFields(prev => [...prev, { fieldName: '', fieldType: 'text', isRequired: false }])
+    setFields(prev => [...prev, { fieldName: '', fieldType: 'text', isRequired: false, isPrimary: false }])
+  }
+
+  function setPrimaryField(i: number) {
+    setFields(prev => prev.map((f, idx) => ({ ...f, isPrimary: idx === i })))
   }
 
   function removeField(i: number) {
@@ -330,7 +334,8 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
             <div className="row" style={{ gap: 10, fontWeight: 600, fontSize: 12, color: 'var(--text-3)', padding: '0 2px' }}>
               <span style={{ flex: 2 }}>Field Name</span>
               <span style={{ flex: 1 }}>Type</span>
-              <span style={{ width: 80 }}>Required</span>
+              <span style={{ width: 70, textAlign: 'center' }}>Required</span>
+              <span style={{ width: 70, textAlign: 'center' }} title="The primary field is used as the player's display name in tables and logs">Primary ★</span>
               <span style={{ width: 36 }}></span>
             </div>
             {fields.map((field, i) => (
@@ -350,21 +355,40 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
                 >
                   {FIELD_TYPES.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
                 </select>
-                <div style={{ width: 80, display: 'flex', justifyContent: 'center' }}>
+                <div style={{ width: 70, display: 'flex', justifyContent: 'center' }}>
                   <input
                     type="checkbox"
                     checked={field.isRequired}
                     onChange={e => updateField(i, 'isRequired', e.target.checked)}
                   />
                 </div>
-                {i >= 3 && (
+                <div style={{ width: 70, display: 'flex', justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    title={field.isPrimary ? 'Primary display field' : 'Set as primary display field'}
+                    onClick={() => setPrimaryField(i)}
+                    style={{
+                      background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                      fontSize: 18, lineHeight: 1,
+                      color: field.isPrimary ? 'var(--gold, #f5b945)' : 'var(--text-mute)',
+                      transition: 'color 0.15s',
+                    }}
+                  >
+                    ★
+                  </button>
+                </div>
+                {i >= 3 ? (
                   <button className="btn danger sm" type="button" onClick={() => removeField(i)} style={{ width: 36, padding: 0 }}>
                     <Icon name="x" size={14} />
                   </button>
+                ) : (
+                  <div style={{ width: 36 }} />
                 )}
-                {i < 3 && <div style={{ width: 36 }} />}
               </div>
             ))}
+            <div style={{ fontSize: 11, color: 'var(--text-mute)', marginTop: 2 }}>
+              ★ The primary field is shown as the player&apos;s name in tables, score grids, and audit logs.
+            </div>
             <button className="btn ghost sm" onClick={addField}>
               <Icon name="plus" size={14} /> Add Field
             </button>
@@ -441,13 +465,14 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
               <button className="btn ghost xs" onClick={() => setStep(3)}>Edit &rarr;</button>
             </div>
             <table className="bb-table">
-              <thead><tr><th>Field Name</th><th>Type</th><th>Required</th></tr></thead>
+              <thead><tr><th>Field Name</th><th>Type</th><th>Required</th><th>Primary</th></tr></thead>
               <tbody>
                 {fields.map((f, i) => (
                   <tr key={i}>
                     <td>{f.fieldName}</td>
                     <td>{f.fieldType}</td>
                     <td>{f.isRequired ? '✓' : '—'}</td>
+                    <td style={{ color: 'var(--gold, #f5b945)' }}>{f.isPrimary ? '★' : '—'}</td>
                   </tr>
                 ))}
               </tbody>
