@@ -74,6 +74,11 @@ export const auth = betterAuth({
         required: false,
         input: true,
       },
+      background_color: {
+        type: 'string',
+        required: false,
+        input: true,
+      },
     },
   },
   advanced: {

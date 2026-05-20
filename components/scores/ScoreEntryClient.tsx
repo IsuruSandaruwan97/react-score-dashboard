@@ -114,13 +114,17 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     const scoreValue = score ?? 0
     await updateScore(playerId, criterionId, scoreValue, admin.id)
 
+    const player = players.find(p => p.id === playerId)
+    const playerLabel = player ? resolvePlayerLabel(player.field_values) : playerId
+    const criterionLabel = criteria.find(c => c.id === criterionId)?.name ?? criterionId
+
     await fetch('/api/audit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         action: 'UPDATE',
         targetType: 'score',
-        details: `Updated score for player ${playerId}, criterion ${criterionId}: ${scoreValue}`,
+        details: `Updated score for player ${playerLabel}, criterion ${criterionLabel}: ${scoreValue}`,
       }),
     })
 
@@ -391,6 +395,24 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
       </div>
     </div>
   )
+}
+
+function resolvePlayerLabel(fieldValues: Record<string, string | number>): string {
+  const entries = Object.entries(fieldValues)
+
+  // Prefer a name-like field (Full Name, IGN, Name, …)
+  const nameEntry = entries.find(([key]) => /name|ign/i.test(key))
+  if (nameEntry && String(nameEntry[1]).trim()) return String(nameEntry[1])
+
+  // Fall back to an email-like field (by key or by value pattern)
+  const emailEntry = entries.find(
+    ([key, val]) => /email/i.test(key) || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(val))
+  )
+  if (emailEntry && String(emailEntry[1]).trim()) return String(emailEntry[1])
+
+  // Last resort: second field value, then first
+  const fallback = entries[1] ?? entries[0]
+  return fallback ? String(fallback[1]) : 'Unknown'
 }
 
 function RemoteAdminCursors({ cursors }: { cursors: ScorePresenceCursor[] }) {

@@ -15,10 +15,11 @@ export async function PATCH(request: NextRequest) {
       .from('user').select('id, name, role, email').eq('id', session.user.id).single()
     if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const body = await request.json() as { name?: string; avatar_url?: string }
+    const body = await request.json() as { name?: string; avatar_url?: string; background_color?: string }
     const updates: Record<string, string> = {}
     if (body.name !== undefined) updates.name = body.name
     if (body.avatar_url !== undefined) updates.avatar_url = body.avatar_url
+    if (body.background_color !== undefined) updates.background_color = body.background_color
 
     const { error } = await supabase.from('user').update(updates).eq('id', admin.id)
     if (error) throw new Error(error.message)

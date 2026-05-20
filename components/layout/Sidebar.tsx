@@ -3,24 +3,25 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Icon } from '@/components/ui/icons'
 import { getInitials } from '@/lib/utils'
-import type { Admin } from '@/types'
+import type { Admin, SiteConfig } from '@/types'
 
 const NAV_ITEMS = [
   { id: 'home', label: 'Dashboard', icon: 'home', href: '/dashboard' },
-  { id: 'events', label: 'Events', icon: 'events', href: '/events' },
+  { id: 'events', label: 'Events', icon: 'events', href: '/events', superOnly: true },
   { id: 'players', label: 'Players', icon: 'players', href: '/players' },
   { id: 'scores', label: 'Scores', icon: 'scores', href: '/scores' },
   { id: 'admins', label: 'Admins', icon: 'admins', href: '/admins', superOnly: true },
-  { id: 'audit', label: 'Audit Log', icon: 'audit', href: '/audit-log' },
+  { id: 'audit', label: 'Audit Log', icon: 'audit', href: '/audit-log', superOnly: true },
   { id: 'settings', label: 'Settings', icon: 'settings', href: '/settings' },
 ]
 
 interface SidebarProps {
   admin: Admin
+  siteConfig: SiteConfig | null
   onLogout: () => void
 }
 
-export function Sidebar({ admin, onLogout }: SidebarProps) {
+export function Sidebar({ admin, siteConfig, onLogout }: SidebarProps) {
   const pathname = usePathname()
 
   function isActive(href: string) {
@@ -33,7 +34,19 @@ export function Sidebar({ admin, onLogout }: SidebarProps) {
 
   return (
     <nav className="bb-nav">
-      <Link href="/dashboard" className="bb-logo" title="BLOCKBOARD">B</Link>
+      <Link href="/dashboard" className="bb-logo" title={siteConfig?.site_name ?? 'BLOCKBOARD'}>
+        {siteConfig?.logo_url ? (
+          <img
+            src={siteConfig.logo_url}
+            alt={siteConfig.site_name ?? 'Logo'}
+            width={siteConfig.logo_width ?? 28}
+            height={siteConfig.logo_height ?? 28}
+            style={{ objectFit: 'contain', display: 'block' }}
+          />
+        ) : (
+          siteConfig?.logo_char ?? 'B'
+        )}
+      </Link>
       {visibleItems.map(item => (
         <Link
           key={item.id}

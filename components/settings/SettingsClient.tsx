@@ -1,25 +1,29 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { authClient } from '@/lib/auth/client'
 import { Icon } from '@/components/ui/icons'
 import { useToast } from '@/components/ui/toast'
-import { PRESET_COLORS, applyTheme } from '@/lib/theme'
+import { PRESET_COLORS, DEFAULT_THEME_COLOR, applyTheme } from '@/lib/theme'
 import { getAvatarColor, getInitials } from '@/lib/utils'
-import type { Admin, Settings } from '@/types'
+import type { Admin, Settings, SiteConfig } from '@/types'
 
-interface Props { admin: Admin; settings: Settings | null }
+interface Props { admin: Admin; settings: Settings | null; siteConfig: SiteConfig | null }
 
-type Section = 'appearance' | 'scoreboard' | 'account' | 'security'
+type Section = 'appearance' | 'scoreboard' | 'account' | 'security' | 'site-config'
 
-export function SettingsClient({ admin, settings }: Props) {
+export function SettingsClient({ admin, settings, siteConfig }: Props) {
   const { toast } = useToast()
   const isSuperAdmin = admin.role === 'super_admin'
-  const [section, setSection] = useState<Section>(isSuperAdmin ? 'appearance' : 'scoreboard')
+  const [section, setSection] = useState<Section>('appearance')
 
   const SECTIONS = [
-    ...(isSuperAdmin ? [{ id: 'appearance' as Section, label: 'Appearance', icon: 'sparkle', desc: 'Theme & colors' }] : []),
-    { id: 'scoreboard' as Section, label: 'Scoreboard', icon: 'scores', desc: 'Live panel options' },
+    { id: 'appearance' as Section, label: 'Appearance', icon: 'sparkle', desc: 'Theme & colors' },
+    ...(isSuperAdmin ? [
+      { id: 'scoreboard' as Section, label: 'Scoreboard', icon: 'scores', desc: 'Live panel options' },
+      { id: 'site-config' as Section, label: 'Site Config', icon: 'settings', desc: 'Name, logo & metadata' },
+    ] : []),
     { id: 'account' as Section, label: 'Account', icon: 'admins', desc: 'Personal info' },
     { id: 'security' as Section, label: 'Security', icon: 'lock', desc: 'Password & sessions' },
   ]
@@ -53,11 +57,14 @@ export function SettingsClient({ admin, settings }: Props) {
       </div>
 
       <div className="bb-card">
-        {section === 'appearance' && isSuperAdmin && (
-          <AppearanceSection admin={admin} settings={settings} />
+        {section === 'appearance' && (
+          <AppearanceSection admin={admin} />
         )}
-        {section === 'scoreboard' && (
+        {section === 'scoreboard' && isSuperAdmin && (
           <ScoreboardSection admin={admin} settings={settings} />
+        )}
+        {section === 'site-config' && isSuperAdmin && (
+          <SiteConfigSection siteConfig={siteConfig} />
         )}
         {section === 'account' && (
           <AccountSection admin={admin} />
@@ -70,9 +77,9 @@ export function SettingsClient({ admin, settings }: Props) {
   )
 }
 
-function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settings | null }) {
+function AppearanceSection({ admin }: { admin: Admin }) {
   const { toast } = useToast()
-  const [bgColor, setBgColor] = useState(settings?.background_color ?? PRESET_COLORS[0])
+  const [bgColor, setBgColor] = useState(admin.background_color ?? DEFAULT_THEME_COLOR)
   const [saving, setSaving] = useState(false)
 
   function pickColor(c: string) {
@@ -82,14 +89,10 @@ function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settin
 
   async function save() {
     setSaving(true)
-    const res = await fetch('/api/settings', {
+    const res = await fetch('/api/profile', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        settingsId: settings?.id,
-        background_color: bgColor,
-        details: `Updated background color to ${bgColor}`,
-      }),
+      body: JSON.stringify({ background_color: bgColor }),
     })
     if (!res.ok) {
       setSaving(false)
@@ -118,15 +121,6 @@ function AppearanceSection({ admin, settings }: { admin: Admin; settings: Settin
               onClick={() => pickColor(c)}
             />
           ))}
-        </div>
-        <div className="row" style={{ gap: 10 }}>
-          <span className="swatch" style={{ background: bgColor, cursor: 'default', border: '2px solid var(--border-strong)' }} />
-          <input
-            className="input mono"
-            value={bgColor}
-            onChange={e => { setBgColor(e.target.value); applyTheme(e.target.value) }}
-            style={{ maxWidth: 160 }}
-          />
         </div>
       </div>
 
@@ -263,6 +257,298 @@ function ScoreboardSection({ admin, settings }: { admin: Admin; settings: Settin
       <div>
         <button className="btn primary" onClick={save} disabled={saving}>
           {saving ? 'Saving…' : 'Save Scoreboard Settings'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
+  const { toast } = useToast()
+  const router = useRouter()
+  const [siteName, setSiteName] = useState(siteConfig?.site_name ?? 'BLOCKBOARD')
+  const [logoChar, setLogoChar] = useState(siteConfig?.logo_char ?? 'B')
+  const [logoUrl, setLogoUrl] = useState<string | null>(siteConfig?.logo_url ?? null)
+  const [logoWidth, setLogoWidth] = useState(siteConfig?.logo_width ?? 28)
+  const [logoHeight, setLogoHeight] = useState(siteConfig?.logo_height ?? 28)
+  const [siteTitle, setSiteTitle] = useState(siteConfig?.site_title ?? 'BLOCKBOARD — Minecraft Event Scoreboard')
+  const [siteDesc, setSiteDesc] = useState(siteConfig?.site_description ?? 'Minecraft team event scoreboard admin dashboard')
+  const [loginHeadline, setLoginHeadline] = useState(siteConfig?.login_headline ?? 'Score every block.\nCrown every champion.')
+  const [loginSubtext, setLoginSubtext] = useState(siteConfig?.login_subtext ?? "The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records.")
+  const [uploading, setUploading] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function handleLogoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setUploading(true)
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch('/api/site-config/upload', { method: 'POST', body: form })
+    setUploading(false)
+    if (!res.ok) {
+      const { error } = await res.json()
+      toast(error ?? 'Upload failed', 'error')
+      return
+    }
+    const { url } = await res.json()
+    setLogoUrl(url)
+    toast('Logo uploaded!')
+    e.target.value = ''
+  }
+
+  async function save() {
+    if (!siteName.trim() || !siteTitle.trim()) {
+      toast('Site name and page title are required', 'error')
+      return
+    }
+    setSaving(true)
+    const res = await fetch('/api/site-config', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        site_name: siteName,
+        logo_char: logoChar,
+        logo_url: logoUrl,
+        logo_width: logoWidth,
+        logo_height: logoHeight,
+        site_title: siteTitle,
+        site_description: siteDesc,
+        login_headline: loginHeadline,
+        login_subtext: loginSubtext,
+      }),
+    })
+    setSaving(false)
+    if (!res.ok) { toast('Failed to save site config', 'error'); return }
+    toast('Site config saved!')
+    router.refresh()
+  }
+
+  const hasLogo = !!logoUrl
+
+  return (
+    <div className="col" style={{ gap: 18 }}>
+      <div>
+        <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Site Config</h3>
+        <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>Manage site name, logo, and HTML metadata.</p>
+      </div>
+
+      <div className="col" style={{ gap: 18, maxWidth: 480 }}>
+
+        {/* Logo upload */}
+        <div className="field">
+          <label>Site Logo</label>
+          <div className="row" style={{ gap: 16, alignItems: 'flex-start' }}>
+            {/* Preview box */}
+            <div style={{
+              width: 80, height: 80, borderRadius: 14,
+              background: hasLogo ? 'var(--surface-soft)' : 'var(--coral)',
+              border: '1px solid var(--border)',
+              display: 'grid', placeItems: 'center', flexShrink: 0, overflow: 'hidden',
+            }}>
+              {hasLogo ? (
+                <img
+                  src={logoUrl!}
+                  alt="Logo preview"
+                  style={{ width: logoWidth, height: logoHeight, objectFit: 'contain', display: 'block' }}
+                />
+              ) : (
+                <span style={{ color: 'white', fontWeight: 800, fontSize: 28 }}>{logoChar || 'B'}</span>
+              )}
+            </div>
+
+            <div className="col" style={{ gap: 8, flex: 1 }}>
+              <label
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 8,
+                  padding: '8px 14px', borderRadius: 8, cursor: uploading ? 'not-allowed' : 'pointer',
+                  background: 'var(--surface-2)', border: '1px solid var(--border)',
+                  fontSize: 13, fontWeight: 500, color: 'var(--text-1)',
+                  opacity: uploading ? 0.6 : 1,
+                }}
+              >
+                <Icon name="camera" size={14} />
+                {uploading ? 'Uploading…' : 'Upload image'}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/gif,image/webp,image/svg+xml"
+                  style={{ display: 'none' }}
+                  onChange={handleLogoUpload}
+                  disabled={uploading}
+                />
+              </label>
+              <span className="helper">JPG, PNG, GIF, WebP or SVG · max 2 MB</span>
+              {hasLogo && (
+                <button
+                  className="btn ghost sm"
+                  style={{ alignSelf: 'flex-start', color: 'var(--coral)' }}
+                  onClick={() => setLogoUrl(null)}
+                >
+                  Remove image
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Dimensions — only shown when an image is set */}
+        {hasLogo && (
+          <div className="field">
+            <label>Display Size</label>
+            <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+              <div className="col" style={{ gap: 4 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-3)' }}>Width (px)</span>
+                <input
+                  className="input"
+                  type="number"
+                  min={8} max={200}
+                  value={logoWidth}
+                  onChange={e => setLogoWidth(Math.max(8, Math.min(200, Number(e.target.value))))}
+                  style={{ width: 80 }}
+                />
+              </div>
+              <span style={{ color: 'var(--text-3)', marginTop: 18 }}>×</span>
+              <div className="col" style={{ gap: 4 }}>
+                <span style={{ fontSize: 11, color: 'var(--text-3)' }}>Height (px)</span>
+                <input
+                  className="input"
+                  type="number"
+                  min={8} max={200}
+                  value={logoHeight}
+                  onChange={e => setLogoHeight(Math.max(8, Math.min(200, Number(e.target.value))))}
+                  style={{ width: 80 }}
+                />
+              </div>
+            </div>
+            <span className="helper">Controls the rendered size in the sidebar. Max 200×200.</span>
+          </div>
+        )}
+
+        {/* Fallback char — shown when no image */}
+        {!hasLogo && (
+          <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
+            <div className="field" style={{ flex: 1 }}>
+              <label>Site Name</label>
+              <input
+                className="input"
+                value={siteName}
+                onChange={e => setSiteName(e.target.value)}
+                placeholder="e.g. BLOCKBOARD"
+              />
+              <span className="helper">Shown in the sidebar tooltip.</span>
+            </div>
+            <div className="field" style={{ width: 110 }}>
+              <label>Fallback Character</label>
+              <input
+                className="input"
+                value={logoChar}
+                onChange={e => setLogoChar(e.target.value.slice(0, 2))}
+                placeholder="B"
+                style={{ textAlign: 'center', fontWeight: 800, fontSize: 18 }}
+              />
+              <span className="helper">Shown when no image is set.</span>
+            </div>
+          </div>
+        )}
+
+        {/* Site name when image is set */}
+        {hasLogo && (
+          <div className="field">
+            <label>Site Name</label>
+            <input
+              className="input"
+              value={siteName}
+              onChange={e => setSiteName(e.target.value)}
+              placeholder="e.g. BLOCKBOARD"
+            />
+            <span className="helper">Shown in the sidebar tooltip.</span>
+          </div>
+        )}
+
+        <div className="field">
+          <label>Page Title</label>
+          <input
+            className="input"
+            value={siteTitle}
+            onChange={e => setSiteTitle(e.target.value)}
+            placeholder="e.g. BLOCKBOARD — Minecraft Event Scoreboard"
+          />
+          <span className="helper">Used as the HTML {'<title>'} tag in the browser tab.</span>
+        </div>
+
+        <div className="field">
+          <label>Page Description</label>
+          <textarea
+            className="input"
+            value={siteDesc}
+            onChange={e => setSiteDesc(e.target.value)}
+            placeholder="e.g. Minecraft team event scoreboard admin dashboard"
+            rows={3}
+            style={{ resize: 'vertical' }}
+          />
+          <span className="helper">Used as the HTML meta description for SEO.</span>
+        </div>
+
+        <div style={{ borderTop: '1px solid var(--border)', paddingTop: 18 }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.07em', marginBottom: 14 }}>Login Page Content</div>
+          <div className="col" style={{ gap: 14 }}>
+            <div className="field">
+              <label>Headline</label>
+              <textarea
+                className="input"
+                value={loginHeadline}
+                onChange={e => setLoginHeadline(e.target.value)}
+                placeholder={'Score every block.\nCrown every champion.'}
+                rows={3}
+                style={{ resize: 'vertical', fontWeight: 700 }}
+              />
+              <span className="helper">Each line break becomes a new line in the heading. Shown on the left panel of the login screen.</span>
+            </div>
+            <div className="field">
+              <label>Subtext</label>
+              <textarea
+                className="input"
+                value={loginSubtext}
+                onChange={e => setLoginSubtext(e.target.value)}
+                placeholder="The admin command center for your community's Minecraft tournaments..."
+                rows={4}
+                style={{ resize: 'vertical' }}
+              />
+              <span className="helper">Shown below the headline on the login screen.</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="field">
+          <label>Preview</label>
+          <div className="bb-card tight" style={{ background: 'var(--surface-soft)' }}>
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Sidebar logo</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <div style={{
+                width: 36, height: 36, borderRadius: 10,
+                background: hasLogo ? 'var(--surface-2)' : 'var(--coral)',
+                border: hasLogo ? '1px solid var(--border)' : 'none',
+                display: 'grid', placeItems: 'center', overflow: 'hidden',
+              }}>
+                {hasLogo ? (
+                  <img src={logoUrl!} alt="" style={{ width: logoWidth, height: logoHeight, objectFit: 'contain' }} />
+                ) : (
+                  <span style={{ color: 'white', fontWeight: 800, fontSize: 16 }}>{logoChar || 'B'}</span>
+                )}
+              </div>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{siteName || 'BLOCKBOARD'}</span>
+            </div>
+            <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Browser tab</div>
+            <div style={{ background: 'var(--surface-2)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 500 }}>
+              {siteTitle || 'BLOCKBOARD — Minecraft Event Scoreboard'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <button className="btn primary" onClick={save} disabled={saving || uploading}>
+          {saving ? 'Saving…' : 'Save Site Config'}
         </button>
       </div>
     </div>

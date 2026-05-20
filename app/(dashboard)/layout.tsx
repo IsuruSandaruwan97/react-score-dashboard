@@ -5,11 +5,18 @@ import { SidebarWithLogout } from '@/components/layout/LogoutButton'
 import { TopBar } from '@/components/layout/TopBar'
 import { RightPanel } from '@/components/layout/RightPanel'
 import { GlobalPresenceRail } from '@/components/layout/GlobalPresenceRail'
-import type { Admin } from '@/types'
+import { ThemeApplier } from '@/components/layout/ThemeApplier'
+import { DEFAULT_THEME_COLOR } from '@/lib/theme'
+import { createServiceClient } from '@/lib/supabase/server'
+import type { Admin, SiteConfig } from '@/types'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const reqHeaders = await headers()
-  const admin = await requireCurrentAdmin()
+  const [admin, siteConfigResult] = await Promise.all([
+    requireCurrentAdmin(),
+    createServiceClient().from('site_config').select('*').limit(1).single(),
+  ])
+  const siteConfig = siteConfigResult.data as SiteConfig | null
 
   // Determine page title from path
   const pathname = reqHeaders.get('x-pathname') ?? ''
@@ -27,11 +34,14 @@ export default async function DashboardLayout({ children }: { children: React.Re
   else if (pathname.startsWith('/settings')) title = 'Settings'
   else if (pathname.startsWith('/profile')) title = 'Profile'
 
+  const userTheme = (admin as Admin).background_color ?? DEFAULT_THEME_COLOR
+
   return (
     <AdminProvider admin={admin as Admin}>
+      <ThemeApplier color={userTheme} />
       <div className="bb-page">
         <div className="bb-shell">
-          <SidebarWithLogout admin={admin as Admin} />
+          <SidebarWithLogout admin={admin as Admin} siteConfig={siteConfig} />
           <main className="bb-main">
             <TopBar title={title} admin={admin as Admin} />
             {children}

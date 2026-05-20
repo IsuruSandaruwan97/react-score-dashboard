@@ -1,30 +1,28 @@
 import type { Metadata } from 'next'
 import './globals.css'
 import { ToastProvider } from '@/components/ui/toast'
-import { createServiceClient } from '@/lib/supabase/server'
 import { buildThemeCss, DEFAULT_THEME_COLOR } from '@/lib/theme'
 import { ThemeApplier } from '@/components/layout/ThemeApplier'
+import { createServiceClient } from '@/lib/supabase/server'
 
-export const metadata: Metadata = {
-  title: 'BLOCKBOARD — Minecraft Event Scoreboard',
-  description: 'Minecraft team event scoreboard admin dashboard',
+export async function generateMetadata(): Promise<Metadata> {
+  try {
+    const supabase = createServiceClient()
+    const { data } = await supabase.from('site_config').select('site_title, site_description').limit(1).single()
+    return {
+      title: data?.site_title ?? 'BLOCKBOARD — Minecraft Event Scoreboard',
+      description: data?.site_description ?? 'Minecraft team event scoreboard admin dashboard',
+    }
+  } catch {
+    return {
+      title: 'BLOCKBOARD — Minecraft Event Scoreboard',
+      description: 'Minecraft team event scoreboard admin dashboard',
+    }
+  }
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  let shellColor = DEFAULT_THEME_COLOR
-  try {
-    const supabase = createServiceClient()
-    const { data: settings } = await supabase
-      .from('settings')
-      .select('background_color')
-      .limit(1)
-      .single()
-    if (settings?.background_color) shellColor = settings.background_color
-  } catch {
-    // settings table may not exist yet during initial setup
-  }
-
-  const themeCss = buildThemeCss(shellColor)
+  const themeCss = buildThemeCss(DEFAULT_THEME_COLOR)
 
   return (
     <html lang="en">
@@ -38,7 +36,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         />
       </head>
       <body>
-        <ThemeApplier color={shellColor} />
+        <ThemeApplier color={DEFAULT_THEME_COLOR} />
         <ToastProvider>
           {children}
         </ToastProvider>

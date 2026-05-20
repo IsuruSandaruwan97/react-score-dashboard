@@ -38,8 +38,6 @@ export async function GET(request: NextRequest) {
     let query = supabase
       .from('audit_logs')
       .select('*', { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(from, to)
 
     if (admin.role !== 'super_admin') query = query.eq('admin_id', admin.id)
     if (search) query = query.or(`details.ilike.%${search}%,admin_name.ilike.%${search}%`)
@@ -47,6 +45,8 @@ export async function GET(request: NextRequest) {
     if (role) query = query.eq('admin_role', role)
     if (startDate) query = query.gte('created_at', new Date(startDate).toISOString())
     if (endDate) query = query.lte('created_at', new Date(`${endDate}T23:59:59.999Z`).toISOString())
+
+    query = query.order('created_at', { ascending: false }).range(from, to)
 
     const { data: logs, count: total, error } = await query
     if (error) throw new Error(error.message)

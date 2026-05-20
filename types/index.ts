@@ -22,6 +22,7 @@ export interface Admin {
   is_active: boolean
   last_active_at: string | null
   avatar_url: string | null
+  background_color: string | null
 }
 
 export interface Event {
@@ -93,6 +94,21 @@ export interface Settings {
   background_color: string
   scoreboard_count: number
   scoreboard_title: string
+  updated_at: string
+  updated_by: string | null
+}
+
+export interface SiteConfig {
+  id: string
+  site_name: string
+  logo_char: string
+  logo_url: string | null
+  logo_width: number
+  logo_height: number
+  site_title: string
+  site_description: string
+  login_headline: string
+  login_subtext: string
   updated_at: string
   updated_by: string | null
 }
