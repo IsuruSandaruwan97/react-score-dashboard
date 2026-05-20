@@ -132,6 +132,21 @@ export interface ScorePresenceState {
   editing_criterion_id: string | null
 }
 
+export interface ScoreCursorPresenceState {
+  admin_id: string
+  admin_name: string
+  cursor_x: number | null
+  cursor_y: number | null
+  cursor_updated_at: number | null
+}
+
+export interface ScorePresenceCursor {
+  admin_id: string
+  admin_name: string
+  cursor_x: number
+  cursor_y: number
+}
+
 export interface ScoreUpdateBroadcast {
   type: 'SCORE_UPDATE'
   player_id: string

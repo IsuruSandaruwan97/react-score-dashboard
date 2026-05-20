@@ -8,11 +8,12 @@ interface PaginationProps {
 }
 
 export function Pagination({ page, pageSize, total, onChange }: PaginationProps) {
-  const totalPages = Math.ceil(total / pageSize)
+  const totalPages = pageSize > 0 ? Math.ceil(total / pageSize) : 0
+
+  if (totalPages <= 0) return null
+
   const from = (page - 1) * pageSize + 1
   const to = Math.min(page * pageSize, total)
-
-  if (total === 0) return null
 
   const pages: (number | '...')[] = []
   if (totalPages <= 7) {

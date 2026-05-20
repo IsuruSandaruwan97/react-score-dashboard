@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useCallback, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import type { ScorePresenceState, LockedCellsMap, Admin } from '@/types'
+import type { ScorePresenceState, LockedCellsMap, Admin, ScorePresenceCursor, ScoreCursorPresenceState } from '@/types'
 
 interface UsePresenceOptions {
   eventId: string
@@ -14,8 +14,12 @@ interface UsePresenceOptions {
 export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: UsePresenceOptions) {
   const [lockedCells, setLockedCells] = useState<LockedCellsMap>({})
   const [onlineAdmins, setOnlineAdmins] = useState<ScorePresenceState[]>([])
+  const [remoteCursors, setRemoteCursors] = useState<ScorePresenceCursor[]>([])
   const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
+  const cursorChannelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
   const currentEditingRef = useRef<{ playerId: string; criterionId: string } | null>(null)
+  const cursorRef = useRef<{ x: number; y: number; updatedAt: number } | null>(null)
+  const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Separate maps so presence and DB locks can coexist
   const presenceLocksRef = useRef<LockedCellsMap>({})
@@ -25,13 +29,35 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
     setLockedCells({ ...dbLocksRef.current, ...presenceLocksRef.current })
   }, [])
 
+  const trackPresence = useCallback(() => {
+    const editing = currentEditingRef.current
+    channelRef.current?.track({
+      admin_id: currentAdmin.id,
+      admin_name: currentAdmin.name,
+      editing_player_id: editing?.playerId ?? null,
+      editing_criterion_id: editing?.criterionId ?? null,
+    } satisfies ScorePresenceState)
+  }, [currentAdmin.id, currentAdmin.name])
+
+  const trackCursorPresence = useCallback(() => {
+    const cursor = cursorRef.current
+    cursorChannelRef.current?.track({
+      admin_id: currentAdmin.id,
+      admin_name: currentAdmin.name,
+      cursor_x: cursor?.x ?? null,
+      cursor_y: cursor?.y ?? null,
+      cursor_updated_at: cursor?.updatedAt ?? null,
+    } satisfies ScoreCursorPresenceState)
+  }, [currentAdmin.id, currentAdmin.name])
+
   const rebuildPresenceLocks = useCallback(
     (presences: ScorePresenceState[]) => {
       const map: LockedCellsMap = {}
       for (const p of presences) {
-        if (p.admin_id === currentAdmin.id) continue
-        if (p.editing_player_id && p.editing_criterion_id) {
-          map[`${p.editing_player_id}:${p.editing_criterion_id}`] = p.admin_name
+        if (p.admin_id !== currentAdmin.id) {
+          if (p.editing_player_id && p.editing_criterion_id) {
+            map[`${p.editing_player_id}:${p.editing_criterion_id}`] = p.admin_name
+          }
         }
       }
       presenceLocksRef.current = map
@@ -39,6 +65,36 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
       mergeLocks()
     },
     [currentAdmin.id, mergeLocks]
+  )
+
+  const rebuildRemoteCursors = useCallback(
+    (presences: ScoreCursorPresenceState[]) => {
+      const cursorsByAdmin = new Map<string, ScorePresenceCursor & { updatedAt: number }>()
+      for (const p of presences) {
+        if (p.admin_id === currentAdmin.id) continue
+        if (typeof p.cursor_x !== 'number' || typeof p.cursor_y !== 'number') continue
+
+        const updatedAt = p.cursor_updated_at ?? 0
+        const existing = cursorsByAdmin.get(p.admin_id)
+        if (!existing || updatedAt >= existing.updatedAt) {
+          cursorsByAdmin.set(p.admin_id, {
+            admin_id: p.admin_id,
+            admin_name: p.admin_name,
+            cursor_x: Math.min(1, Math.max(0, p.cursor_x)),
+            cursor_y: Math.min(1, Math.max(0, p.cursor_y)),
+            updatedAt,
+          })
+        }
+      }
+
+      setRemoteCursors(Array.from(cursorsByAdmin.values()).map(cursor => ({
+        admin_id: cursor.admin_id,
+        admin_name: cursor.admin_name,
+        cursor_x: cursor.cursor_x,
+        cursor_y: cursor.cursor_y,
+      })))
+    },
+    [currentAdmin.id]
   )
 
   // Presence channel subscription
@@ -54,12 +110,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
       })
       .subscribe(async (status) => {
         if (status === 'SUBSCRIBED') {
-          await channel.track({
-            admin_id: currentAdmin.id,
-            admin_name: currentAdmin.name,
-            editing_player_id: null,
-            editing_criterion_id: null,
-          } satisfies ScorePresenceState)
+          trackPresence()
         }
       })
 
@@ -71,8 +122,38 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
       channel.untrack()
       supabase.removeChannel(channel)
       channelRef.current = null
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current)
     }
-  }, [eventId, roundId, currentAdmin.id, currentAdmin.name, rebuildPresenceLocks])
+  }, [eventId, roundId, rebuildPresenceLocks, trackPresence])
+
+  // Event-scoped cursor presence. This intentionally follows the score page,
+  // while score cell locks remain scoped to the active round.
+  useEffect(() => {
+    const supabase = createClient()
+    const channel = supabase.channel(`presence:score-cursors:${eventId}`)
+    cursorChannelRef.current = channel
+
+    channel
+      .on('presence', { event: 'sync' }, () => {
+        const state = channel.presenceState<ScoreCursorPresenceState>()
+        rebuildRemoteCursors(Object.values(state).flat())
+      })
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') trackCursorPresence()
+      })
+
+    const handleBeforeUnload = () => channel.untrack()
+    window.addEventListener('beforeunload', handleBeforeUnload)
+
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload)
+      channel.untrack()
+      supabase.removeChannel(channel)
+      cursorChannelRef.current = null
+      setRemoteCursors([])
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current)
+    }
+  }, [eventId, rebuildRemoteCursors, trackCursorPresence])
 
   // DB fallback: fetch existing locks on mount / round change
   const criterionIdsKey = criterionIds.join(',')
@@ -125,12 +206,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
 
   const setEditing = useCallback(async (playerId: string, criterionId: string) => {
     currentEditingRef.current = { playerId, criterionId }
-    channelRef.current?.track({
-      admin_id: currentAdmin.id,
-      admin_name: currentAdmin.name,
-      editing_player_id: playerId,
-      editing_criterion_id: criterionId,
-    } satisfies ScorePresenceState)
+    trackPresence()
     // DB upsert (fire-and-forget)
     fetch('/api/score-locks', {
       method: 'POST',
@@ -142,17 +218,12 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
         locked_by_name: currentAdmin.name,
       }),
     }).catch(() => {})
-  }, [currentAdmin.id, currentAdmin.name])
+  }, [currentAdmin.id, currentAdmin.name, trackPresence])
 
   const clearEditing = useCallback(async () => {
     const editing = currentEditingRef.current
     currentEditingRef.current = null
-    channelRef.current?.track({
-      admin_id: currentAdmin.id,
-      admin_name: currentAdmin.name,
-      editing_player_id: null,
-      editing_criterion_id: null,
-    } satisfies ScorePresenceState)
+    trackPresence()
     // DB delete (fire-and-forget)
     if (editing) {
       fetch('/api/score-locks', {
@@ -164,7 +235,29 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin }: Us
         }),
       }).catch(() => {})
     }
-  }, [currentAdmin.id, currentAdmin.name])
+  }, [trackPresence])
 
-  return { lockedCells, setEditing, clearEditing, onlineAdmins }
+  const updateCursor = useCallback((x: number, y: number) => {
+    cursorRef.current = {
+      x: Math.min(1, Math.max(0, x)),
+      y: Math.min(1, Math.max(0, y)),
+      updatedAt: Date.now(),
+    }
+    if (cursorTimerRef.current) return
+    cursorTimerRef.current = setTimeout(() => {
+      cursorTimerRef.current = null
+      trackCursorPresence()
+    }, 50)
+  }, [trackCursorPresence])
+
+  const clearCursor = useCallback(() => {
+    cursorRef.current = null
+    if (cursorTimerRef.current) {
+      clearTimeout(cursorTimerRef.current)
+      cursorTimerRef.current = null
+    }
+    trackCursorPresence()
+  }, [trackCursorPresence])
+
+  return { lockedCells, setEditing, clearEditing, onlineAdmins, remoteCursors, updateCursor, clearCursor }
 }

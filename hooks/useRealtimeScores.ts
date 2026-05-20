@@ -62,9 +62,17 @@ export function useRealtimeScores({
     []
   )
 
+  const fetchScores = useCallback(async () => {
+    if (!roundId) return
+    const res = await fetch(`/api/scores?roundId=${roundId}`, { cache: 'no-store' })
+    if (!res.ok) return
+    const json = await res.json()
+    setScores((json.scores ?? {}) as ScoresMap)
+  }, [roundId])
+
   useEffect(() => {
-    setScores(initialScores)
-  }, [eventId, roundId])
+    fetchScores()
+  }, [fetchScores])
 
   useEffect(() => {
     const supabase = createClient()

@@ -233,7 +233,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
         <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
       </div>
 
-      <div className="col" style={{ gap: 14 }}>
+      <div className="col bb-list-aside" style={{ gap: 14 }}>
         <div className="bb-card">
           <div className="card-h"><h3>Admin Overview</h3></div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>

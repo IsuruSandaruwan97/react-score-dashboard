@@ -222,7 +222,7 @@ export function EventsClient({ admin }: { admin: Admin }) {
         )}
       </div>
 
-      <div className="col" style={{ gap: 14 }}>
+      <div className="col bb-list-aside" style={{ gap: 14 }}>
         <div className="bb-card">
           <div className="card-h"><h3>At a Glance</h3></div>
           <div className="col" style={{ gap: 14 }}>

@@ -21,7 +21,7 @@ export default function Loading() {
           </table>
         </div>
       </div>
-      <div className="col" style={{ gap: 14 }}>
+      <div className="col bb-list-aside" style={{ gap: 14 }}>
         <div className="bb-card">
           <div className="card-h"><Skeleton height={15} width={120} /></div>
           <div className="col" style={{ gap: 10 }}>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, type PointerEvent } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
@@ -10,7 +10,7 @@ import { useToast } from '@/components/ui/toast'
 import { getInitials, getAvatarColor } from '@/lib/utils'
 import { useRealtimeScores } from '@/hooks/useRealtimeScores'
 import { usePresence } from '@/hooks/usePresence'
-import type { LeaderboardEntry } from '@/types'
+import type { LeaderboardEntry, ScorePresenceCursor } from '@/types'
 
 interface Criterion { id: string; name: string; max_score: number | null; order_index: number }
 interface Round { id: string; name: string; order_index: number; is_enabled: boolean; scoring_criteria: Criterion[] }
@@ -45,7 +45,7 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     roundId: activeRoundId,
   })
 
-  const { lockedCells, setEditing, clearEditing } = usePresence({
+  const { lockedCells, setEditing, clearEditing, remoteCursors, updateCursor, clearCursor } = usePresence({
     eventId: event.id,
     roundId: activeRoundId,
     criterionIds: criteria.map(c => c.id),
@@ -135,6 +135,12 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     if (e.key === 'Escape') { setEditingCell(null); clearEditing() }
   }
 
+  function handlePointerMove(e: PointerEvent<HTMLDivElement>) {
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    updateCursor((e.clientX - rect.left) / rect.width, (e.clientY - rect.top) / rect.height)
+  }
+
   // Compute ranked players for current page
   const rankedPlayers = [...players]
     .map(p => ({
@@ -144,7 +150,13 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
     .sort((a, b) => b.total - a.total)
 
   return (
-    <div className="bb-grid-aside-r" style={{ gap: 18 }}>
+    <div
+      className="bb-grid-aside-r"
+      style={{ gap: 18, position: 'relative' }}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={clearCursor}
+    >
+      <RemoteAdminCursors cursors={remoteCursors} />
       <div className="col" style={{ gap: 14 }}>
         {/* Header */}
         <div className="row" style={{ gap: 12, alignItems: 'center' }}>
@@ -379,4 +391,65 @@ export function ScoreEntryClient({ event, admin }: { event: EventData; admin: Ad
       </div>
     </div>
   )
+}
+
+function RemoteAdminCursors({ cursors }: { cursors: ScorePresenceCursor[] }) {
+  if (cursors.length === 0) return null
+
+  return (
+    <div aria-hidden="true" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 30 }}>
+      {cursors.map(cursor => {
+        const color = cursorColor(cursor.admin_id)
+        const name = cursor.admin_name.split(' ')[0] || 'Admin'
+
+        return (
+          <div
+            key={cursor.admin_id}
+            style={{
+              position: 'absolute',
+              left: `${cursor.cursor_x * 100}%`,
+              top: `${cursor.cursor_y * 100}%`,
+              transform: 'translate(3px, 3px)',
+              transition: 'left 80ms linear, top 80ms linear',
+              filter: 'drop-shadow(0 8px 14px rgba(0,0,0,0.35))',
+            }}
+          >
+            <div
+              style={{
+                width: 16,
+                height: 22,
+                background: color,
+                clipPath: 'polygon(0 0, 0 100%, 5px 76%, 10px 100%, 14px 98%, 9px 73%, 16px 73%)',
+                border: '1px solid rgba(255,255,255,0.55)',
+              }}
+            />
+            <div
+              style={{
+                marginTop: 3,
+                marginLeft: 8,
+                padding: '3px 7px',
+                borderRadius: 7,
+                background: color,
+                color: 'white',
+                fontSize: 11,
+                fontWeight: 800,
+                lineHeight: 1,
+                whiteSpace: 'nowrap',
+                boxShadow: '0 8px 18px rgba(0,0,0,0.25)',
+              }}
+            >
+              {name}
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function cursorColor(id: string) {
+  const colors = ['#ec5751', '#6bce4d', '#7ab8e6', '#f5b945', '#bd7df0', '#34d3b4']
+  let hash = 0
+  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0
+  return colors[Math.abs(hash) % colors.length]
 }

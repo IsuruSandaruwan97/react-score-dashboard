@@ -464,7 +464,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
         )}
       </div>
 
-      <div className="col" style={{ gap: 14 }}>
+      <div className="col bb-list-aside" style={{ gap: 14 }}>
         <div className="bb-card">
           <div className="card-h"><h3>Player Stats</h3></div>
           <div style={{ textAlign: 'center', padding: '10px 0 16px' }}>
