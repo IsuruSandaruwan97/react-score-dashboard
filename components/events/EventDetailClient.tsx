@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Icon } from '@/components/ui/icons'
@@ -35,7 +35,17 @@ interface FieldDef { id: string; field_name: string; field_type: string; is_requ
 
 const PAGE_SIZE = 20
 
-export function EventDetailClient({ event: initialEvent, admin }: { event: EventData; admin: Admin }) {
+export function EventDetailClient({
+  event: initialEvent,
+  admin,
+  initialFieldDefs,
+  initialStats: initialStatsProp,
+}: {
+  event: EventData
+  admin: Admin
+  initialFieldDefs?: FieldDef[]
+  initialStats?: { highestScore: number; avgScore: number } | null
+}) {
   const router = useRouter()
   const { toast } = useToast()
   const isSuperAdmin = admin.role === 'super_admin'
@@ -43,19 +53,27 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
   const [event, setEvent] = useState(initialEvent)
   const [tab, setTab] = useState<'overview' | 'rounds' | 'players' | 'scores'>('overview')
 
+  // Skip client-side fetches for data already provided by the server
+  const skipFieldDefsFetch = useRef(initialFieldDefs !== undefined)
+  const skipStatsFetch = useRef(initialStatsProp !== undefined)
+
   // Players tab state
   const [players, setPlayers] = useState<PlayerRow[]>([])
   const [playerTotal, setPlayerTotal] = useState(0)
   const [playerPage, setPlayerPage] = useState(1)
   const [playerSearch, setPlayerSearch] = useState('')
   const [playersLoading, setPlayersLoading] = useState(false)
-  const [fieldDefs, setFieldDefs] = useState<FieldDef[]>([])
+  const [fieldDefs, setFieldDefs] = useState<FieldDef[]>(initialFieldDefs ?? [])
   const [showAddPlayer, setShowAddPlayer] = useState(false)
   const [showBulkUpload, setShowBulkUpload] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<PlayerRow | null>(null)
   const [showDeleteEvent, setShowDeleteEvent] = useState(false)
   const [deletingEvent, setDeletingEvent] = useState(false)
-  const [addFieldValues, setAddFieldValues] = useState<Record<string, string>>({})
+  const [addFieldValues, setAddFieldValues] = useState<Record<string, string>>(() => {
+    const init: Record<string, string> = {}
+    for (const f of initialFieldDefs ?? []) init[f.field_name] = ''
+    return init
+  })
   const [addErrors, setAddErrors] = useState<Record<string, string>>({})
   const [addLoading, setAddLoading] = useState(false)
   const [bulkFile, setBulkFile] = useState<File | null>(null)
@@ -69,14 +87,17 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
   const [editCriteria, setEditCriteria] = useState<Array<{ id?: string; name: string; max_score: string }>>([])
   const [criteriaLoading, setCriteriaLoading] = useState(false)
 
-  // Stats
-  const [eventStats, setEventStats] = useState<{ highestScore: number; avgScore: number } | null>(null)
+  // Stats — initialized from server prop if provided
+  const [eventStats, setEventStats] = useState<{ highestScore: number; avgScore: number } | null>(
+    initialStatsProp !== undefined ? initialStatsProp : null
+  )
 
   const rounds = event.rounds.sort((a, b) => a.order_index - b.order_index)
   const totalPlayers = event.players?.[0]?.count ?? 0
 
-  // Fetch field definitions
+  // Fetch field definitions (skipped when provided by server)
   useEffect(() => {
+    if (skipFieldDefsFetch.current) return
     fetch(`/api/events/${event.id}/player-fields`, { cache: 'no-store' })
       .then(async res => {
         const json = await res.json()
@@ -91,7 +112,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
         toast(err instanceof Error ? err.message : 'Failed to load player fields', 'error')
         setFieldDefs([])
       })
-  }, [event.id])
+  }, [event.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fetch players
   const fetchPlayers = useCallback(async () => {
@@ -125,15 +146,16 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
 
   useEffect(() => { setPlayerPage(1) }, [playerSearch])
 
-  // Fetch event stats
+  // Fetch event stats (skipped when provided by server)
   useEffect(() => {
+    if (skipStatsFetch.current) return
     fetch(`/api/events/${event.id}/stats`)
       .then(r => r.json())
       .then(({ stats }) => {
         if (stats) setEventStats(stats)
       })
       .catch(() => {})
-  }, [event.id])
+  }, [event.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function toggleEvent() {
     const newVal = !event.is_enabled

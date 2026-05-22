@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { Toggle } from '@/components/ui/toggle'
@@ -16,13 +16,31 @@ interface Admin { id: string; name: string; email: string; role: string; is_acti
 
 const PAGE_SIZE = 20
 
-export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; role: string; name: string } }) {
+export function AdminsClient({
+  currentAdmin,
+  initialAdmins = [],
+  initialTotal = 0,
+  initialActiveCount = 0,
+  initialDisabledCount = 0,
+  initialRecentlyActive = [],
+  initialPendingInvites = [],
+}: {
+  currentAdmin: { id: string; role: string; name: string }
+  initialAdmins?: Admin[]
+  initialTotal?: number
+  initialActiveCount?: number
+  initialDisabledCount?: number
+  initialRecentlyActive?: Admin[]
+  initialPendingInvites?: AdminInvite[]
+}) {
+  const hasServerData = initialAdmins.length > 0 || initialTotal > 0
   const { toast } = useToast()
-  const [admins, setAdmins] = useState<Admin[]>([])
-  const [total, setTotal] = useState(0)
+  const [admins, setAdmins] = useState<Admin[]>(hasServerData ? initialAdmins : [])
+  const [total, setTotal] = useState(hasServerData ? initialTotal : 0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!hasServerData)
+  const skipInitialFetch = useRef(hasServerData)
 
   // Add modal
   const [addOpen, setAddOpen] = useState(false)
@@ -47,11 +65,11 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
   const [revokeTarget, setRevokeTarget] = useState<AdminInvite | null>(null)
   const [revokeLoading, setRevokeLoading] = useState(false)
 
-  // Stats
-  const [activeCount, setActiveCount] = useState(0)
-  const [disabledCount, setDisabledCount] = useState(0)
-  const [recentlyActive, setRecentlyActive] = useState<Admin[]>([])
-  const [pendingInvites, setPendingInvites] = useState<AdminInvite[]>([])
+  // Stats — pre-populated from server
+  const [activeCount, setActiveCount] = useState(hasServerData ? initialActiveCount : 0)
+  const [disabledCount, setDisabledCount] = useState(hasServerData ? initialDisabledCount : 0)
+  const [recentlyActive, setRecentlyActive] = useState<Admin[]>(hasServerData ? initialRecentlyActive : [])
+  const [pendingInvites, setPendingInvites] = useState<AdminInvite[]>(hasServerData ? initialPendingInvites : [])
 
   const fetchAdmins = useCallback(async () => {
     setLoading(true)
@@ -79,7 +97,13 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
     }
   }, [page, search, toast])
 
-  useEffect(() => { fetchAdmins() }, [fetchAdmins])
+  useEffect(() => {
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false
+      return
+    }
+    fetchAdmins()
+  }, [fetchAdmins])
   useEffect(() => { setPage(1) }, [search])
 
   async function handleToggle(admin: Admin) {

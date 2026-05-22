@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { Icon } from '@/components/ui/icons'
 import { Toggle } from '@/components/ui/toggle'
@@ -33,17 +33,29 @@ interface Stats {
 
 const PAGE_SIZE = 8
 
-export function EventsClient({ admin }: { admin: Admin }) {
+export function EventsClient({
+  admin,
+  initialEvents = [],
+  initialTotal = 0,
+  initialStats = null,
+}: {
+  admin: Admin
+  initialEvents?: EventRow[]
+  initialTotal?: number
+  initialStats?: Stats | null
+}) {
+  const hasServerData = initialStats !== null
   const { toast } = useToast()
-  const [events, setEvents] = useState<EventRow[]>([])
-  const [total, setTotal] = useState(0)
+  const [events, setEvents] = useState<EventRow[]>(hasServerData ? initialEvents : [])
+  const [total, setTotal] = useState(hasServerData ? initialTotal : 0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [view, setView] = useState<'grid' | 'list'>('grid')
-  const [loading, setLoading] = useState(true)
-  const [stats, setStats] = useState<Stats | null>(null)
+  const [loading, setLoading] = useState(!hasServerData)
+  const [stats, setStats] = useState<Stats | null>(hasServerData ? initialStats : null)
   const [togglingId, setTogglingId] = useState<string | null>(null)
+  const skipInitialFetch = useRef(hasServerData)
 
   const isSuperAdmin = admin.role === 'super_admin'
 
@@ -72,7 +84,13 @@ export function EventsClient({ admin }: { admin: Admin }) {
     }
   }, [page, search, statusFilter, toast])
 
-  useEffect(() => { fetchEvents() }, [fetchEvents])
+  useEffect(() => {
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false
+      return
+    }
+    fetchEvents()
+  }, [fetchEvents])
 
   // Debounce search
   useEffect(() => {

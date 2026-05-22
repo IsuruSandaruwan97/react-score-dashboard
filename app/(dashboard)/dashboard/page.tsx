@@ -29,6 +29,10 @@ export default async function DashboardPage() {
   await requireCurrentAdmin()
   const supabase = createServiceClient()
 
+  type FeaturedRaw = DashboardEvent & {
+    top_players: { id: string; field_values: Record<string, string>; scores: { score: number | null }[] | null }[]
+  }
+
   const [
     { count: totalEvents },
     { count: activeEvents },
@@ -44,38 +48,30 @@ export default async function DashboardPage() {
       .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds(count), players:players(count)')
       .order('created_at', { ascending: false })
       .limit(6),
+    // Embed top_players in the featured event query to eliminate the sequential waterfall
     supabase
       .from('events')
-      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds(count), players:players(count)')
+      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds(count), players:players(count), top_players:players(id, field_values, scores(score))')
       .eq('is_enabled', true)
       .order('created_at', { ascending: false })
       .limit(1),
   ])
 
   const events = (eventsRaw ?? []) as DashboardEvent[]
-  const featuredEvent = ((featuredRaw ?? []) as DashboardEvent[])[0]
+  const featuredEvent = ((featuredRaw ?? []) as FeaturedRaw[])[0] as FeaturedRaw | undefined
   const quickEvents = events.filter((event) => event.id !== featuredEvent?.id).slice(0, 3)
   const recentEvents = events.slice(0, 4)
 
-  let topPlayers: Array<{ id: string; ign: string; total: number; rank: number }> = []
-  if (featuredEvent) {
-    const { data: playersData } = await supabase
-      .from('players')
-      .select('id, field_values, scores(score)')
-      .eq('event_id', featuredEvent.id)
-      .limit(50)
-
-    topPlayers = (playersData ?? [])
-      .map((player: { id: string; field_values: Record<string, string>; scores: { score: number | null }[] | null }) => ({
-        id: player.id,
-        ign: player.field_values?.IGN || player.field_values?.ign || 'Unknown',
-        total: (player.scores ?? []).reduce((sum, score) => sum + (score.score ?? 0), 0),
-        rank: 0,
-      }))
-      .sort((a, b) => b.total - a.total)
-      .slice(0, 6)
-      .map((player, index) => ({ ...player, rank: index + 1 }))
-  }
+  const topPlayers = ((featuredEvent?.top_players ?? []) as FeaturedRaw['top_players'])
+    .map((player) => ({
+      id: player.id,
+      ign: player.field_values?.IGN || player.field_values?.ign || 'Unknown',
+      total: (player.scores ?? []).reduce((sum, score) => sum + (score.score ?? 0), 0),
+      rank: 0,
+    }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 6)
+    .map((player, index) => ({ ...player, rank: index + 1 }))
 
   return (
     <div className="col" style={{ gap: 18 }}>

@@ -1,6 +1,6 @@
 'use client'
 
-import { Fragment, useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState, useRef } from 'react'
 import { format } from 'date-fns'
 import * as XLSX from 'xlsx'
 import { Icon } from '@/components/ui/icons'
@@ -28,21 +28,37 @@ interface AuditLog {
 const PAGE_SIZE = 10
 const ACTION_OPTIONS = ['', 'LOGIN', 'LOGOUT', 'CREATE', 'UPDATE', 'DELETE', 'ENABLE', 'DISABLE', 'UPLOAD', 'EXPORT']
 
-export function AuditLogClient({ admin }: { admin: { id: string; role: string; name: string } }) {
+export function AuditLogClient({
+  admin,
+  initialLogs = [],
+  initialTotal = 0,
+  initialTodayCount = 0,
+  initialWeekCount = 0,
+  initialActionCounts = {},
+}: {
+  admin: { id: string; role: string; name: string }
+  initialLogs?: AuditLog[]
+  initialTotal?: number
+  initialTodayCount?: number
+  initialWeekCount?: number
+  initialActionCounts?: Record<string, number>
+}) {
+  const hasServerData = initialLogs.length > 0 || initialTotal > 0 || Object.keys(initialActionCounts).length > 0
   const { toast } = useToast()
-  const [logs, setLogs] = useState<AuditLog[]>([])
-  const [total, setTotal] = useState(0)
+  const [logs, setLogs] = useState<AuditLog[]>(hasServerData ? initialLogs : [])
+  const [total, setTotal] = useState(hasServerData ? initialTotal : 0)
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [actionFilter, setActionFilter] = useState('all')
   const [roleFilter, setRoleFilter] = useState('all')
   const [startDate, setStartDate] = useState('')
   const [endDate, setEndDate] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(!hasServerData)
   const [expandedId, setExpandedId] = useState<string | null>(null)
-  const [todayCount, setTodayCount] = useState(0)
-  const [weekCount, setWeekCount] = useState(0)
-  const [actionCounts, setActionCounts] = useState<Record<string, number>>({})
+  const [todayCount, setTodayCount] = useState(hasServerData ? initialTodayCount : 0)
+  const [weekCount, setWeekCount] = useState(hasServerData ? initialWeekCount : 0)
+  const [actionCounts, setActionCounts] = useState<Record<string, number>>(hasServerData ? initialActionCounts : {})
+  const skipInitialFetch = useRef(hasServerData)
 
   const isSuperAdmin = admin.role === 'super_admin'
 
@@ -76,7 +92,13 @@ export function AuditLogClient({ admin }: { admin: { id: string; role: string; n
     }
   }, [page, search, actionFilter, roleFilter, startDate, endDate, toast])
 
-  useEffect(() => { fetchLogs() }, [fetchLogs])
+  useEffect(() => {
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false
+      return
+    }
+    fetchLogs()
+  }, [fetchLogs])
   useEffect(() => { setPage(1) }, [search, actionFilter, roleFilter, startDate, endDate])
 
   const hasFilters = search || actionFilter !== 'all' || roleFilter !== 'all' || startDate || endDate
