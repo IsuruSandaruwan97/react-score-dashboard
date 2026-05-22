@@ -151,6 +151,7 @@ export interface PresenceState {
   admin_id: string
   admin_name: string
   admin_role: AdminRole
+  admin_avatar_url: string | null
   current_event_id: string | null
   current_event_name: string | null
 }

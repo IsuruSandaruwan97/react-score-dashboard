@@ -71,6 +71,7 @@ interface UseGlobalPresenceOptions {
   adminId: string
   adminName: string
   adminRole: AdminRole
+  adminAvatarUrl?: string | null
   currentEventId?: string | null
   currentEventName?: string | null
   onPresenceChange?: (presences: PresenceState[]) => void
@@ -80,6 +81,7 @@ export function useGlobalPresence({
   adminId,
   adminName,
   adminRole,
+  adminAvatarUrl = null,
   currentEventId = null,
   currentEventName = null,
   onPresenceChange,
@@ -121,6 +123,7 @@ export function useGlobalPresence({
             admin_id: adminId,
             admin_name: adminName,
             admin_role: adminRole,
+            admin_avatar_url: adminAvatarUrl,
             current_event_id: currentEventId,
             current_event_name: currentEventName,
           } satisfies PresenceState)
@@ -140,7 +143,7 @@ export function useGlobalPresence({
       editingStateMap = {}
       editingListeners.forEach(l => l())
     }
-  }, [adminId, adminName, adminRole, currentEventId, currentEventName, onPresenceChange])
+  }, [adminId, adminName, adminRole, adminAvatarUrl, currentEventId, currentEventName, onPresenceChange])
 
   // Re-track when event context changes (e.g. navigating to score entry)
   useEffect(() => {
@@ -149,6 +152,7 @@ export function useGlobalPresence({
       admin_id: adminId,
       admin_name: adminName,
       admin_role: adminRole,
+      admin_avatar_url: adminAvatarUrl,
       current_event_id: currentEventId,
       current_event_name: currentEventName,
     } satisfies PresenceState)
