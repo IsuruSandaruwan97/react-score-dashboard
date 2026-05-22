@@ -859,7 +859,7 @@ textarea.input {
 .input-with-icon {
   position: relative;
 }
-.input-with-icon svg {
+.input-with-icon > svg {
   position: absolute;
   top: 50%;
   left: 12px;
@@ -869,6 +869,7 @@ textarea.input {
 }
 .input-with-icon .input {
   padding-left: 38px;
+  padding-right: 38px;
 }
 .input-with-icon .tail {
   position: absolute;
@@ -877,6 +878,9 @@ textarea.input {
   transform: translateY(-50%);
   color: var(--text-3);
   cursor: pointer;
+  z-index: 1;
+  display: flex;
+  align-items: center;
 }
 
 /* ============ TABS ============ */
