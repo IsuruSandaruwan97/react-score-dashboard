@@ -53,6 +53,8 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
   const [showAddPlayer, setShowAddPlayer] = useState(false)
   const [showBulkUpload, setShowBulkUpload] = useState(false)
   const [deleteTarget, setDeleteTarget] = useState<PlayerRow | null>(null)
+  const [showDeleteEvent, setShowDeleteEvent] = useState(false)
+  const [deletingEvent, setDeletingEvent] = useState(false)
   const [addFieldValues, setAddFieldValues] = useState<Record<string, string>>({})
   const [addErrors, setAddErrors] = useState<Record<string, string>>({})
   const [addLoading, setAddLoading] = useState(false)
@@ -209,6 +211,15 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
     toast('Player deleted')
     setDeleteTarget(null)
     fetchPlayers()
+  }
+
+  async function handleDeleteEvent() {
+    setDeletingEvent(true)
+    const res = await fetch(`/api/events/${event.id}`, { method: 'DELETE' })
+    setDeletingEvent(false)
+    if (!res.ok) { toast('Failed to delete event', 'error'); return }
+    toast('Event deleted')
+    router.push('/events')
   }
 
   async function handleBulkUpload() {
@@ -396,6 +407,9 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
                       {event.is_enabled
                         ? <><Icon name="lock" size={12} /> Disable</>
                         : <><Icon name="unlock" size={12} /> Enable</>}
+                    </button>
+                    <button className="btn danger sm" onClick={() => setShowDeleteEvent(true)}>
+                      <Icon name="trash" size={12} /> Delete
                     </button>
                   </div>
                 )}
@@ -657,6 +671,9 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
               <Link href={`/events/${event.id}/edit`} className="btn ghost" style={{ width: '100%', textAlign: 'center' }}>
                 <Icon name="edit" size={14} /> Edit Event
               </Link>
+              <button className="btn danger" style={{ width: '100%' }} onClick={() => setShowDeleteEvent(true)}>
+                <Icon name="trash" size={14} /> Delete Event
+              </button>
             </div>
           </div>
         )}
@@ -770,7 +787,7 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
         </div>
       </Modal>
 
-      {/* Delete Confirm */}
+      {/* Delete Player Confirm */}
       <ConfirmModal
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
@@ -778,6 +795,17 @@ export function EventDetailClient({ event: initialEvent, admin }: { event: Event
         title="Delete Player"
         message={`Are you sure you want to delete this player? This will permanently remove their scores.`}
         confirmLabel="Delete Player"
+        danger
+      />
+
+      {/* Delete Event Confirm */}
+      <ConfirmModal
+        open={showDeleteEvent}
+        onClose={() => setShowDeleteEvent(false)}
+        onConfirm={handleDeleteEvent}
+        title="Delete Event"
+        message={`Are you sure you want to permanently delete "${event.name}"? This will remove all rounds, players, and scores for this event. This action cannot be undone.`}
+        confirmLabel={deletingEvent ? 'Deleting…' : 'Delete Event'}
         danger
       />
 

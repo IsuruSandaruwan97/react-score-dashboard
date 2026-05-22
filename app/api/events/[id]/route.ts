@@ -83,6 +83,40 @@ export async function PUT(
   }
 }
 
+export async function DELETE(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id: eventId } = await params
+    const reqHeaders = await headers()
+    const session = await auth.api.getSession({ headers: reqHeaders })
+    if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+    const supabase = createServiceClient()
+    const admin = await getAdmin(supabase, session.user.id)
+    if (!admin || admin.role !== 'super_admin')
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
+
+    const { data: event } = await supabase.from('events').select('name').eq('id', eventId).single()
+    if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
+
+    const { error } = await supabase.from('events').delete().eq('id', eventId)
+    if (error) throw new Error(error.message)
+
+    await logAction({
+      supabase, admin, action: 'DELETE', targetType: 'event', targetId: eventId,
+      details: `Permanently deleted event: ${event.name} (all players, scores, and rounds removed)`,
+      ipAddress: getIpFromRequest(request),
+    })
+
+    return NextResponse.json({ ok: true })
+  } catch (err) {
+    console.error('DELETE /api/events/[id]:', err)
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Internal error' }, { status: 500 })
+  }
+}
+
 export async function PATCH(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }

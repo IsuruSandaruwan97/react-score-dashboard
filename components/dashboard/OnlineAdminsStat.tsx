@@ -1,6 +1,6 @@
 'use client'
 
-import { useMemo } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { useGlobalPresenceSnapshot } from '@/hooks/useGlobalPresence'
 import { getAvatarColor, getInitials } from '@/lib/utils'
 import type { PresenceState } from '@/types'
@@ -26,10 +26,13 @@ export function OnlineAdminsStat({ fallbackCount = 1 }: Props) {
 }
 
 export function OnlineAdminsList() {
+  const [mounted, setMounted] = useState(false)
+  useEffect(() => setMounted(true), [])
+
   const presences = useGlobalPresenceSnapshot()
   const admins = useMemo(() => uniqueAdmins(presences), [presences])
 
-  if (admins.length === 0) {
+  if (!mounted || admins.length === 0) {
     return <div className="muted" style={{ fontSize: 13 }}>No admins online right now.</div>
   }
 
