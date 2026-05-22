@@ -76,7 +76,7 @@ export default function ForgotPasswordPage() {
                       <input
                         className="input"
                         type="email"
-                        placeholder="you@blockboard.lk"
+                        placeholder="you@example.com"
                         value={email}
                         onChange={e => setEmail(e.target.value)}
                         autoComplete="email"

@@ -20,7 +20,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   // Determine page title from path
   const pathname = reqHeaders.get('x-pathname') ?? ''
-  let title = 'BLOCKBOARD'
+  let title = siteConfig?.site_name ?? 'BLOCKBOARD'
   if (pathname === '/dashboard') title = 'Dashboard'
   else if (pathname.startsWith('/events/create')) title = 'Create Event'
   else if (/\/events\/[^/]+\/edit/.test(pathname)) title = 'Edit Event'

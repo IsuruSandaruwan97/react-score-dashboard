@@ -8,8 +8,9 @@ import { Modal, ConfirmModal } from '@/components/ui/modal'
 import { Pagination } from '@/components/ui/pagination'
 import { TableSkeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
-import { getInitials, getAvatarColor, formatRelativeTime } from '@/lib/utils'
+import { getInitials, getAvatarColor } from '@/lib/utils'
 import { formatDistanceToNow } from 'date-fns'
+import type { AdminInvite } from '@/types'
 
 interface Admin { id: string; name: string; email: string; role: string; is_active: boolean; last_active_at: string | null; createdAt: string }
 
@@ -27,32 +28,30 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
   const [addOpen, setAddOpen] = useState(false)
   const [addName, setAddName] = useState('')
   const [addEmail, setAddEmail] = useState('')
-  const [addPwd, setAddPwd] = useState('')
-  const [addPwd2, setAddPwd2] = useState('')
+  const [addRole, setAddRole] = useState<'admin' | 'super_admin'>('admin')
   const [addErrors, setAddErrors] = useState<Record<string, string>>({})
   const [addLoading, setAddLoading] = useState(false)
-  const [showAddPwd, setShowAddPwd] = useState(false)
-  const [showAddPwd2, setShowAddPwd2] = useState(false)
 
   // Edit modal
   const [editOpen, setEditOpen] = useState(false)
   const [editAdmin, setEditAdmin] = useState<Admin | null>(null)
   const [editName, setEditName] = useState('')
-  const [editResetPwd, setEditResetPwd] = useState(false)
-  const [editPwd, setEditPwd] = useState('')
-  const [editPwd2, setEditPwd2] = useState('')
   const [editLoading, setEditLoading] = useState(false)
-  const [showEditPwd, setShowEditPwd] = useState(false)
 
   // Disable confirm
   const [disableTarget, setDisableTarget] = useState<Admin | null>(null)
   const [disableLoading, setDisableLoading] = useState(false)
   const [togglingId, setTogglingId] = useState<string | null>(null)
 
+  // Revoke invite confirm
+  const [revokeTarget, setRevokeTarget] = useState<AdminInvite | null>(null)
+  const [revokeLoading, setRevokeLoading] = useState(false)
+
   // Stats
   const [activeCount, setActiveCount] = useState(0)
   const [disabledCount, setDisabledCount] = useState(0)
   const [recentlyActive, setRecentlyActive] = useState<Admin[]>([])
+  const [pendingInvites, setPendingInvites] = useState<AdminInvite[]>([])
 
   const fetchAdmins = useCallback(async () => {
     setLoading(true)
@@ -72,6 +71,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
       setActiveCount((json.activeCount ?? 0) as number)
       setDisabledCount((json.disabledCount ?? 0) as number)
       setRecentlyActive((json.recentlyActive ?? []) as Admin[])
+      setPendingInvites((json.pendingInvites ?? []) as AdminInvite[])
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Failed to load admins', 'error')
     } finally {
@@ -109,10 +109,14 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
   function openEdit(admin: Admin) {
     setEditAdmin(admin)
     setEditName(admin.name)
-    setEditResetPwd(false)
-    setEditPwd('')
-    setEditPwd2('')
     setEditOpen(true)
+  }
+
+  function resetAddForm() {
+    setAddName('')
+    setAddEmail('')
+    setAddRole('admin')
+    setAddErrors({})
   }
 
   async function handleAdd() {
@@ -120,9 +124,6 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
     if (!addName.trim()) errs.name = 'This field is required.'
     if (!addEmail.trim()) errs.email = 'This field is required.'
     else if (!/\S+@\S+\.\S+/.test(addEmail)) errs.email = 'Please enter a valid email address.'
-    if (!addPwd) errs.pwd = 'This field is required.'
-    else if (addPwd.length < 8) errs.pwd = 'Minimum 8 characters.'
-    if (addPwd !== addPwd2) errs.pwd2 = 'Passwords do not match.'
     if (Object.keys(errs).length > 0) { setAddErrors(errs); return }
 
     setAddLoading(true)
@@ -130,16 +131,16 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
       const res = await fetch('/api/admins', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fullName: addName.trim(), email: addEmail.trim(), password: addPwd }),
+        body: JSON.stringify({ fullName: addName.trim(), email: addEmail.trim(), role: addRole }),
       })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error ?? 'Failed to create admin')
-      toast(`Admin account created for ${addName.trim()}!`)
+      if (!res.ok) throw new Error(json.error ?? 'Failed to send invite')
+      toast(`Invitation sent to ${addEmail.trim()}!`)
       setAddOpen(false)
-      setAddName(''); setAddEmail(''); setAddPwd(''); setAddPwd2('')
+      resetAddForm()
       fetchAdmins()
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Failed', 'error')
+      toast(err instanceof Error ? err.message : 'Failed to send invite', 'error')
     } finally {
       setAddLoading(false)
     }
@@ -147,10 +148,6 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
 
   async function handleEdit() {
     if (!editAdmin) return
-    if (editResetPwd) {
-      if (editPwd.length < 8) { toast('Password must be at least 8 characters', 'error'); return }
-      if (editPwd !== editPwd2) { toast('Passwords do not match', 'error'); return }
-    }
     setEditLoading(true)
     try {
       const res = await fetch(`/api/admins/${editAdmin.id}`, {
@@ -169,6 +166,17 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
     }
   }
 
+  async function handleRevokeInvite() {
+    if (!revokeTarget) return
+    setRevokeLoading(true)
+    const res = await fetch(`/api/admins/invites/${revokeTarget.id}`, { method: 'DELETE' })
+    setRevokeLoading(false)
+    if (!res.ok) { toast('Failed to revoke invite', 'error'); return }
+    toast('Invitation revoked')
+    setRevokeTarget(null)
+    fetchAdmins()
+  }
+
   return (
     <div className="bb-grid-aside-r">
       <div className="col" style={{ gap: 14 }}>
@@ -177,8 +185,8 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
             <Icon name="search" size={16} />
             <input placeholder="Search admins..." value={search} onChange={e => setSearch(e.target.value)} />
           </div>
-          <button className="btn primary" onClick={() => setAddOpen(true)}>
-            <Icon name="plus" size={14} /> Add Admin
+          <button className="btn primary" onClick={() => { resetAddForm(); setAddOpen(true) }}>
+            <Icon name="plus" size={14} /> Invite Admin
           </button>
         </div>
 
@@ -233,6 +241,7 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
         <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
       </div>
 
+      {/* Right sidebar */}
       <div className="col bb-list-aside" style={{ gap: 14 }}>
         <div className="bb-card">
           <div className="card-h"><h3>Admin Overview</h3></div>
@@ -247,6 +256,43 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
             </div>
           </div>
         </div>
+
+        {pendingInvites.length > 0 && (
+          <div className="bb-card">
+            <div className="card-h">
+              <h3>Pending Invites</h3>
+              <span style={{
+                fontSize: 11, fontWeight: 700, padding: '2px 7px',
+                background: 'rgba(236,87,81,0.12)', color: 'var(--coral)',
+                borderRadius: 6,
+              }}>{pendingInvites.length}</span>
+            </div>
+            <div className="col" style={{ gap: 10 }}>
+              {pendingInvites.map(inv => (
+                <div key={inv.id} className="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+                  <div className={`avatar ${getAvatarColor(inv.full_name)}`} style={{ width: 32, height: 32, flexShrink: 0 }}>
+                    {getInitials(inv.full_name)}
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600, lineHeight: 1.2 }}>{inv.full_name}</div>
+                    <div className="muted" style={{ fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{inv.email}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 2 }}>
+                      Expires {formatDistanceToNow(new Date(inv.expires_at), { addSuffix: true })}
+                    </div>
+                  </div>
+                  <button
+                    className="btn ghost icon-only"
+                    style={{ width: 28, height: 28, flexShrink: 0 }}
+                    title="Revoke invite"
+                    onClick={() => setRevokeTarget(inv)}
+                  >
+                    <Icon name="x" size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div className="bb-card">
           <div className="card-h"><h3>Recently Active</h3></div>
@@ -276,52 +322,80 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
         }
       `}</style>
 
-      {/* Add Admin Modal */}
-      <Modal open={addOpen} onClose={() => setAddOpen(false)} title="Add New Admin"
+      {/* Invite Admin Modal */}
+      <Modal
+        open={addOpen}
+        onClose={() => { setAddOpen(false); resetAddForm() }}
+        title="Invite New Admin"
         footer={
           <>
-            <button className="btn ghost" onClick={() => setAddOpen(false)}>Cancel</button>
-            <button className="btn primary" onClick={handleAdd} disabled={addLoading}>{addLoading ? 'Creating…' : 'Create Admin'}</button>
+            <button className="btn ghost" onClick={() => { setAddOpen(false); resetAddForm() }}>Cancel</button>
+            <button className="btn primary" onClick={handleAdd} disabled={addLoading}>
+              {addLoading ? 'Sending…' : 'Send Invitation'}
+            </button>
           </>
         }>
         <div className="col" style={{ gap: 14 }}>
           <div className="field">
             <label>Full Name <span className="req">*</span></label>
-            <input className={`input${addErrors.name ? ' invalid' : ''}`} placeholder="e.g. John Perera" value={addName} onChange={e => setAddName(e.target.value)} />
+            <input
+              className={`input${addErrors.name ? ' invalid' : ''}`}
+              placeholder="e.g. John Perera"
+              value={addName}
+              onChange={e => setAddName(e.target.value)}
+            />
             {addErrors.name && <span className="err">{addErrors.name}</span>}
           </div>
           <div className="field">
             <label>Email Address <span className="req">*</span></label>
-            <input className={`input${addErrors.email ? ' invalid' : ''}`} type="email" placeholder="john@example.com" value={addEmail} onChange={e => setAddEmail(e.target.value)} />
+            <input
+              className={`input${addErrors.email ? ' invalid' : ''}`}
+              type="email"
+              placeholder="john@example.com"
+              value={addEmail}
+              onChange={e => setAddEmail(e.target.value)}
+            />
             {addErrors.email && <span className="err">{addErrors.email}</span>}
           </div>
           <div className="field">
-            <label>Password <span className="req">*</span></label>
-            <div className="input-with-icon">
-              <Icon name="lock" size={16} />
-              <input className={`input${addErrors.pwd ? ' invalid' : ''}`} type={showAddPwd ? 'text' : 'password'} value={addPwd} onChange={e => setAddPwd(e.target.value)} />
-              <span className="tail" onClick={() => setShowAddPwd(!showAddPwd)} role="button"><Icon name={showAddPwd ? 'eyeOff' : 'eye'} size={16} /></span>
+            <label>Role</label>
+            <div className="row" style={{ gap: 8 }}>
+              {(['admin', 'super_admin'] as const).map(r => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setAddRole(r)}
+                  style={{
+                    flex: 1, padding: '10px 14px', borderRadius: 10, border: '1.5px solid',
+                    borderColor: addRole === r ? 'var(--coral)' : 'var(--border)',
+                    background: addRole === r ? 'rgba(236,87,81,0.08)' : 'transparent',
+                    color: addRole === r ? 'var(--coral)' : 'var(--text-2)',
+                    fontWeight: 600, fontSize: 13, cursor: 'pointer', fontFamily: 'inherit',
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  {r === 'super_admin' ? 'Super Admin' : 'Admin'}
+                </button>
+              ))}
             </div>
-            {addErrors.pwd ? <span className="err">{addErrors.pwd}</span> : <span className="helper">The admin can change this after logging in.</span>}
-          </div>
-          <div className="field">
-            <label>Confirm Password <span className="req">*</span></label>
-            <div className="input-with-icon">
-              <Icon name="lock" size={16} />
-              <input className={`input${addErrors.pwd2 ? ' invalid' : ''}`} type={showAddPwd2 ? 'text' : 'password'} value={addPwd2} onChange={e => setAddPwd2(e.target.value)} />
-              <span className="tail" onClick={() => setShowAddPwd2(!showAddPwd2)} role="button"><Icon name={showAddPwd2 ? 'eyeOff' : 'eye'} size={16} /></span>
-            </div>
-            {addErrors.pwd2 && <span className="err">{addErrors.pwd2}</span>}
+            <span className="helper">
+              An invitation email will be sent. The link is valid for 24 hours.
+            </span>
           </div>
         </div>
       </Modal>
 
       {/* Edit Admin Modal */}
-      <Modal open={editOpen} onClose={() => setEditOpen(false)} title={`Edit Admin — ${editAdmin?.name ?? ''}`}
+      <Modal
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title={`Edit Admin — ${editAdmin?.name ?? ''}`}
         footer={
           <>
             <button className="btn ghost" onClick={() => setEditOpen(false)}>Cancel</button>
-            <button className="btn primary" onClick={handleEdit} disabled={editLoading}>{editLoading ? 'Saving…' : 'Save Changes'}</button>
+            <button className="btn primary" onClick={handleEdit} disabled={editLoading}>
+              {editLoading ? 'Saving…' : 'Save Changes'}
+            </button>
           </>
         }>
         <div className="col" style={{ gap: 14 }}>
@@ -333,30 +407,6 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
             <label>Email Address</label>
             <input className="input" value={editAdmin?.email ?? ''} readOnly style={{ opacity: 0.6 }} />
           </div>
-          <div className="row" style={{ gap: 10 }}>
-            <input type="checkbox" id="resetpwd" checked={editResetPwd} onChange={e => setEditResetPwd(e.target.checked)} />
-            <label htmlFor="resetpwd" style={{ cursor: 'pointer', fontSize: 14 }}>Reset Password</label>
-          </div>
-          {editResetPwd && (
-            <>
-              <div className="field">
-                <label>New Password</label>
-                <div className="input-with-icon">
-                  <Icon name="lock" size={16} />
-                  <input className="input" type={showEditPwd ? 'text' : 'password'} value={editPwd} onChange={e => setEditPwd(e.target.value)} />
-                  <span className="tail" onClick={() => setShowEditPwd(!showEditPwd)} role="button"><Icon name={showEditPwd ? 'eyeOff' : 'eye'} size={16} /></span>
-                </div>
-              </div>
-              <div className="field">
-                <label>Confirm Password</label>
-                <div className="input-with-icon">
-                  <Icon name="lock" size={16} />
-                  <input className="input" type={showEditPwd ? 'text' : 'password'} value={editPwd2} onChange={e => setEditPwd2(e.target.value)} />
-                  <span className="tail" onClick={() => setShowEditPwd(!showEditPwd)} role="button"><Icon name={showEditPwd ? 'eyeOff' : 'eye'} size={16} /></span>
-                </div>
-              </div>
-            </>
-          )}
         </div>
       </Modal>
 
@@ -370,6 +420,18 @@ export function AdminsClient({ currentAdmin }: { currentAdmin: { id: string; rol
         confirmLabel="Disable Admin"
         danger
         loading={disableLoading}
+      />
+
+      {/* Revoke Invite Confirm */}
+      <ConfirmModal
+        open={!!revokeTarget}
+        onClose={() => setRevokeTarget(null)}
+        onConfirm={handleRevokeInvite}
+        title="Revoke Invitation"
+        message={`Revoke the pending invitation for ${revokeTarget?.full_name} (${revokeTarget?.email})? Their invite link will stop working.`}
+        confirmLabel="Revoke Invite"
+        danger
+        loading={revokeLoading}
       />
     </div>
   )

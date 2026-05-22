@@ -1,5 +1,17 @@
 export type AdminRole = 'super_admin' | 'admin'
 
+export interface AdminInvite {
+  id: string
+  email: string
+  full_name: string
+  role: AdminRole
+  invited_by: string
+  invited_by_name: string
+  expires_at: string
+  accepted_at: string | null
+  created_at: string
+}
+
 export type AuditAction =
   | 'LOGIN'
   | 'LOGOUT'

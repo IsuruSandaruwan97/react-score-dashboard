@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { createServiceClient } from '@/lib/supabase/server'
-import { logAction } from '@/lib/audit'
+import { logAction, getIpFromRequest } from '@/lib/audit'
+import { sendInviteEmail } from '@/lib/email'
 
 export async function GET(request: NextRequest) {
   try {
@@ -44,14 +45,20 @@ export async function GET(request: NextRequest) {
       { count: activeCount, error: activeError },
       { count: disabledCount, error: disabledError },
       { data: recentlyActive, error: recentError },
+      { data: pendingInvites, error: inviteError },
     ] = await Promise.all([
       listQuery,
       supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
       supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', false),
       supabase.from('user').select('*').order('last_active_at', { ascending: false }).limit(5),
+      supabase
+        .from('admin_invites')
+        .select('*')
+        .is('accepted_at', null)
+        .order('created_at', { ascending: false }),
     ])
 
-    const queryError = listError ?? activeError ?? disabledError ?? recentError
+    const queryError = listError ?? activeError ?? disabledError ?? recentError ?? inviteError
     if (queryError) {
       const message = queryError instanceof Error
         ? queryError.message
@@ -65,6 +72,7 @@ export async function GET(request: NextRequest) {
       activeCount: activeCount ?? 0,
       disabledCount: disabledCount ?? 0,
       recentlyActive: recentlyActive ?? [],
+      pendingInvites: pendingInvites ?? [],
     })
   } catch (err) {
     console.error('GET /api/admins error:', err)
@@ -91,66 +99,77 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const { fullName, email, password } = (await request.json()) as {
+    const { fullName, email, role = 'admin' } = (await request.json()) as {
       fullName: string
       email: string
-      password: string
+      role?: string
     }
 
-    const signUpRes = await auth.api.signUpEmail({
-      body: {
-        name: fullName,
-        email,
-        password,
-        role: 'admin',
-        is_active: true,
-      },
+    if (!fullName?.trim() || !email?.trim()) {
+      return NextResponse.json({ error: 'Name and email are required' }, { status: 400 })
+    }
+    if (!['admin', 'super_admin'].includes(role)) {
+      return NextResponse.json({ error: 'Invalid role' }, { status: 400 })
+    }
+
+    // Check if email is already registered
+    const { data: existingUser } = await supabase
+      .from('user')
+      .select('id')
+      .eq('email', email.trim().toLowerCase())
+      .single()
+
+    if (existingUser) {
+      return NextResponse.json({ error: 'This email is already registered.' }, { status: 409 })
+    }
+
+    // Delete any prior invites for this email (expired or pending) and create a fresh one
+    await supabase.from('admin_invites').delete().eq('email', email.trim().toLowerCase())
+
+    const { data: invite, error: insertError } = await supabase
+      .from('admin_invites')
+      .insert({
+        email: email.trim().toLowerCase(),
+        full_name: fullName.trim(),
+        role,
+        invited_by: currentAdmin.id,
+        invited_by_name: currentAdmin.name,
+      })
+      .select('token')
+      .single()
+
+    if (insertError || !invite) {
+      throw new Error(insertError?.message ?? 'Failed to create invite')
+    }
+
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+    const joinUrl = `${appUrl}/join?token=${invite.token}`
+
+    const { data: siteConfigRow } = await supabase
+      .from('site_config')
+      .select('site_name')
+      .limit(1)
+      .single()
+    const siteName = siteConfigRow?.site_name ?? 'BLOCKBOARD'
+
+    await sendInviteEmail({
+      to: email.trim(),
+      fullName: fullName.trim(),
+      invitedByName: currentAdmin.name,
+      siteName,
+      joinUrl,
     })
-
-    if ('error' in signUpRes && signUpRes.error) {
-      const errorMessage =
-        (signUpRes.error as { message?: string }).message ?? 'Failed to create user'
-      return NextResponse.json(
-        { error: errorMessage },
-        { status: 400 }
-      )
-    }
-
-    let userId: string | undefined
-    if ('data' in signUpRes) {
-      const data = signUpRes.data as { user?: { id?: string }; id?: string } | null
-      userId = data?.user?.id ?? data?.id
-    }
-
-    if (!userId) {
-      const { data: newUser } = await supabase
-        .from('user')
-        .select('id')
-        .eq('email', email)
-        .single()
-      userId = newUser?.id
-    }
-
-    if (!userId) {
-      return NextResponse.json({ error: 'Failed to get user ID' }, { status: 500 })
-    }
-
-    const ip =
-      request.headers.get('x-forwarded-for') ??
-      request.headers.get('x-real-ip') ??
-      'unknown'
 
     await logAction({
       supabase,
       admin: currentAdmin,
       action: 'CREATE',
-      targetType: 'admin',
-      targetId: userId,
-      details: `Created admin account for ${fullName} (${email})`,
-      ipAddress: ip,
+      targetType: 'invite',
+      details: `Sent admin invitation to ${fullName.trim()} (${email.trim()}) as ${role}`,
+      ipAddress: getIpFromRequest(request),
     })
 
-    return NextResponse.json({ ok: true, id: userId })
+    return NextResponse.json({ ok: true })
   } catch (err) {
     console.error('POST /api/admins error:', err)
     return NextResponse.json({ error: 'Internal error' }, { status: 500 })

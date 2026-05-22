@@ -58,7 +58,7 @@ export function SettingsClient({ admin, settings, siteConfig }: Props) {
 
       <div className="bb-card">
         {section === 'appearance' && (
-          <AppearanceSection admin={admin} />
+          <AppearanceSection admin={admin} siteConfig={siteConfig} />
         )}
         {section === 'scoreboard' && isSuperAdmin && (
           <ScoreboardSection admin={admin} settings={settings} />
@@ -77,7 +77,7 @@ export function SettingsClient({ admin, settings, siteConfig }: Props) {
   )
 }
 
-function AppearanceSection({ admin }: { admin: Admin }) {
+function AppearanceSection({ admin, siteConfig }: { admin: Admin; siteConfig: SiteConfig | null }) {
   const { toast } = useToast()
   const [bgColor, setBgColor] = useState(admin.background_color ?? DEFAULT_THEME_COLOR)
   const [saving, setSaving] = useState(false)
@@ -107,7 +107,7 @@ function AppearanceSection({ admin }: { admin: Admin }) {
     <div className="col" style={{ gap: 18 }}>
       <div>
         <h3 style={{ margin: 0, fontSize: 18, fontWeight: 700 }}>Appearance</h3>
-        <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>Customize the look of your BLOCKBOARD instance.</p>
+        <p className="muted" style={{ margin: '4px 0 0', fontSize: 13 }}>Customize the look of your {siteConfig?.site_name ?? 'BLOCKBOARD'} instance.</p>
       </div>
 
       <div className="field" style={{ maxWidth: 400 }}>
@@ -435,7 +435,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
                 className="input"
                 value={siteName}
                 onChange={e => setSiteName(e.target.value)}
-                placeholder="e.g. BLOCKBOARD"
+                placeholder={siteConfig?.site_name ?? 'e.g. BLOCKBOARD'}
               />
               <span className="helper">Shown in the sidebar tooltip.</span>
             </div>
@@ -461,7 +461,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
               className="input"
               value={siteName}
               onChange={e => setSiteName(e.target.value)}
-              placeholder="e.g. BLOCKBOARD"
+              placeholder={siteConfig?.site_name ?? 'e.g. BLOCKBOARD'}
             />
             <span className="helper">Shown in the sidebar tooltip.</span>
           </div>
@@ -473,7 +473,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
             className="input"
             value={siteTitle}
             onChange={e => setSiteTitle(e.target.value)}
-            placeholder="e.g. BLOCKBOARD — Minecraft Event Scoreboard"
+            placeholder={siteConfig?.site_title ?? `${siteConfig?.site_name ?? 'e.g. BLOCKBOARD'} — Minecraft Event Scoreboard`}
           />
           <span className="helper">Used as the HTML {'<title>'} tag in the browser tab.</span>
         </div>
@@ -569,11 +569,11 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
                   <span style={{ color: 'white', fontWeight: 800, fontSize: 16 }}>{logoChar || 'B'}</span>
                 )}
               </div>
-              <span style={{ fontSize: 13, fontWeight: 600 }}>{siteName || 'BLOCKBOARD'}</span>
+              <span style={{ fontSize: 13, fontWeight: 600 }}>{siteName || siteConfig?.site_name || 'BLOCKBOARD'}</span>
             </div>
             <div style={{ fontSize: 11, color: 'var(--text-3)', marginBottom: 4, textTransform: 'uppercase', letterSpacing: '0.07em' }}>Browser tab</div>
             <div style={{ background: 'var(--surface-2)', borderRadius: 8, padding: '6px 12px', fontSize: 12, fontWeight: 500 }}>
-              {siteTitle || 'BLOCKBOARD — Minecraft Event Scoreboard'}
+              {siteTitle || siteConfig?.site_title || `${siteConfig?.site_name ?? 'BLOCKBOARD'} — Minecraft Event Scoreboard`}
             </div>
           </div>
         </div>
