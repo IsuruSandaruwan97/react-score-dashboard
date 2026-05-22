@@ -141,6 +141,13 @@ a {
   border: 2px solid rgba(255, 255, 255, 0.35);
   border-radius: 7px;
 }
+.bb-logo-image {
+  background: none !important;
+  box-shadow: none !important;
+}
+.bb-logo-image::after {
+  display: none !important;
+}
 .bb-nav-spacer {
   flex: 1;
 }

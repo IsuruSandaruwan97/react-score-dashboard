@@ -6,6 +6,7 @@ import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/components/ui/toast'
 import { getInitials, getAvatarColor } from '@/lib/utils'
+import { useUpdateAdmin } from '@/components/layout/AdminContext'
 import { format, formatDistanceToNow } from 'date-fns'
 import type { Admin, AuditLog } from '@/types'
 
@@ -14,6 +15,7 @@ interface Props { admin: Admin; loginHistory: AuditLog[] }
 export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
   const { toast } = useToast()
   const [admin, setAdmin] = useState(initialAdmin)
+  const updateAdmin = useUpdateAdmin()
   const [editing, setEditing] = useState(false)
   const [fullName, setFullName] = useState(admin.name)
   const [saving, setSaving] = useState(false)
@@ -42,26 +44,16 @@ export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
   async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     if (!file) return
-    if (file.size > 2 * 1024 * 1024) { toast('File too large (max 2MB)', 'error'); return }
+    if (file.size > 1024 * 1024) { toast('File too large (max 1MB)', 'error'); return }
 
     setUploading(true)
-    const supabase = createClient()
-    const ext = file.name.split('.').pop()
-    const path = `avatars/${admin.id}.${ext}`
-
-    const { error: uploadErr } = await supabase.storage
-      .from('avatars')
-      .upload(path, file, { upsert: true })
-
-    if (uploadErr) { toast('Failed to upload avatar', 'error'); setUploading(false); return }
-
-    const { data: { publicUrl } } = supabase.storage.from('avatars').getPublicUrl(path)
-    await fetch('/api/profile', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ avatar_url: publicUrl }),
-    })
-    setAdmin(prev => ({ ...prev, avatar_url: publicUrl }))
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch('/api/profile/avatar', { method: 'POST', body: form })
+    const data = await res.json()
+    if (!res.ok) { toast(data.error ?? 'Failed to upload avatar', 'error'); setUploading(false); return }
+    setAdmin(prev => ({ ...prev, avatar_url: data.url }))
+    updateAdmin({ avatar_url: data.url })
     setUploading(false)
     toast('Avatar updated!')
   }
@@ -87,7 +79,6 @@ export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
                 <div className={`avatar xl ${avatarColor}`}>{initials}</div>
               )}
               <label
-                htmlFor="avatar-upload"
                 style={{
                   position: 'absolute', bottom: 0, right: 0,
                   width: 30, height: 30, borderRadius: '50%',
@@ -97,8 +88,8 @@ export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
                 title="Change photo"
               >
                 {uploading ? <Icon name="refresh" size={14} style={{ color: 'white' }} /> : <Icon name="camera" size={14} style={{ color: 'white' }} />}
+                <input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarUpload} />
               </label>
-              <input id="avatar-upload" type="file" accept="image/*" style={{ display: 'none' }} onChange={handleAvatarUpload} />
             </div>
 
             {/* Info */}

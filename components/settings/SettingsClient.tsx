@@ -7,6 +7,7 @@ import { Icon } from '@/components/ui/icons'
 import { useToast } from '@/components/ui/toast'
 import { PRESET_COLORS, DEFAULT_THEME_COLOR, applyTheme } from '@/lib/theme'
 import { getAvatarColor, getInitials } from '@/lib/utils'
+import { useUpdateAdmin } from '@/components/layout/AdminContext'
 import type { Admin, Settings, SiteConfig } from '@/types'
 
 interface Props { admin: Admin; settings: Settings | null; siteConfig: SiteConfig | null }
@@ -592,6 +593,25 @@ function AccountSection({ admin }: { admin: Admin }) {
   const { toast } = useToast()
   const [fullName, setFullName] = useState(admin.name)
   const [saving, setSaving] = useState(false)
+  const [uploading, setUploading] = useState(false)
+  const [avatarUrl, setAvatarUrl] = useState(admin.avatar_url ?? '')
+  const updateAdmin = useUpdateAdmin()
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.size > 1024 * 1024) { toast('File too large (max 1MB)', 'error'); return }
+    setUploading(true)
+    const form = new FormData()
+    form.append('file', file)
+    const res = await fetch('/api/profile/avatar', { method: 'POST', body: form })
+    const data = await res.json()
+    if (!res.ok) { toast(data.error ?? 'Failed to upload avatar', 'error'); setUploading(false); return }
+    setAvatarUrl(data.url)
+    updateAdmin({ avatar_url: data.url })
+    setUploading(false)
+    toast('Avatar updated!')
+  }
 
   async function save() {
     setSaving(true)
@@ -613,10 +633,16 @@ function AccountSection({ admin }: { admin: Admin }) {
 
       <div className="row" style={{ gap: 20, alignItems: 'flex-start' }}>
         <div className="col" style={{ gap: 8, alignItems: 'center' }}>
-          <div className={`avatar ${getAvatarColor(admin.name)} xl`} style={{ width: 96, height: 96 }}>{getInitials(admin.name)}</div>
-          <button className="btn ghost sm" type="button"><Icon name="camera" size={12} /> Upload Photo</button>
-          <button className="muted" type="button" style={{ fontSize: 11, cursor: 'pointer' }}>Remove</button>
-          <span className="muted" style={{ fontSize: 10, textAlign: 'center' }}>JPG or PNG<br />max 2MB</span>
+          {avatarUrl ? (
+            <img src={avatarUrl} alt={admin.name} style={{ width: 96, height: 96, borderRadius: '50%', objectFit: 'cover', border: '3px solid var(--border-strong)' }} />
+          ) : (
+            <div className={`avatar ${getAvatarColor(admin.name)} xl`} style={{ width: 96, height: 96 }}>{getInitials(admin.name)}</div>
+          )}
+          <label className="btn ghost sm" style={{ cursor: uploading ? 'not-allowed' : 'pointer', opacity: uploading ? 0.6 : 1 }}>
+            <Icon name="camera" size={12} /> {uploading ? 'Uploading…' : 'Upload Photo'}
+            <input type="file" accept="image/jpeg,image/png,image/gif,image/webp" style={{ display: 'none' }} onChange={handleAvatarUpload} disabled={uploading} />
+          </label>
+          <span className="muted" style={{ fontSize: 10, textAlign: 'center' }}>JPG or PNG<br />max 1MB</span>
         </div>
 
         <div className="col" style={{ gap: 14, flex: 1, maxWidth: 480 }}>

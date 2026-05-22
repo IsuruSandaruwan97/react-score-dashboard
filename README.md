@@ -224,6 +224,21 @@ Also enable **Broadcast** and **Presence** under **Realtime → Configuration** 
 
 ---
 
+## Supabase Storage Setup
+
+Two public storage buckets are required. Create them in your Supabase dashboard under **Storage → New bucket**:
+
+| Bucket name | Public | Used for |
+|---|---|---|
+| `logos` | ✅ Yes | Site logo uploaded via Settings → Site Config |
+| `avatars` | ✅ Yes | Admin profile pictures uploaded via Profile or Settings → Account |
+
+Both buckets must be set to **public** so the uploaded image URLs are accessible without authentication.
+
+> Both buckets are created automatically when you run `pnpm db:migrate` — `logos` via `009_site_config_logo.sql` and `avatars` via `015_avatars_bucket.sql`.
+
+---
+
 ## Deployment
 
 The app is a standard Next.js application and deploys to any platform that supports Node.js (Vercel, Railway, Render, etc.).
