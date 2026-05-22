@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { createServiceClient } from '@/lib/supabase/server'
 import { LoginClient } from '@/components/auth/LoginClient'
 import type { SiteConfig } from '@/types'
@@ -18,13 +19,15 @@ export default async function LoginPage() {
   ])
 
   return (
-    <LoginClient
-      siteConfig={siteConfig as SiteConfig | null}
-      stats={{
-        events: eventsCount ?? 0,
-        players: playersCount ?? 0,
-        admins: adminsCount ?? 0,
-      }}
-    />
+    <Suspense>
+      <LoginClient
+        siteConfig={siteConfig as SiteConfig | null}
+        stats={{
+          events: eventsCount ?? 0,
+          players: playersCount ?? 0,
+          admins: adminsCount ?? 0,
+        }}
+      />
+    </Suspense>
   )
 }

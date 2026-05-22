@@ -53,7 +53,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
       })
       .on('presence', { event: 'leave' }, ({ leftPresences }) => {
         // When another admin disconnects, remove any lock they were holding
-        for (const p of leftPresences as ScorePresenceState[]) {
+        for (const p of leftPresences as unknown as ScorePresenceState[]) {
           if (p.admin_id === currentAdmin.id) continue
           if (p.editing_player_id && p.editing_criterion_id) {
             const key = `${p.editing_player_id}:${p.editing_criterion_id}`

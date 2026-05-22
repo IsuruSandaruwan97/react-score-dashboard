@@ -109,7 +109,7 @@ export function useGlobalPresence({
       })
       .on('presence', { event: 'leave' }, ({ leftPresences }) => {
         // Auto-clear editing state when an admin disconnects
-        for (const p of leftPresences as PresenceState[]) {
+        for (const p of leftPresences as unknown as PresenceState[]) {
           if (editingStateMap[p.admin_id]) setEditing(p.admin_id, false)
         }
       })
