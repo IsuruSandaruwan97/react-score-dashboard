@@ -2,14 +2,20 @@
 
 function LoginScreen({ onLogin }) {
   const [email, setEmail] = React.useState("nimesh.f@blockboard.lk");
-  const [pwd, setPwd]     = React.useState("••••••••");
-  const [show, setShow]   = React.useState(false);
-  const [err, setErr]     = React.useState("");
+  const [pwd, setPwd] = React.useState("••••••••");
+  const [show, setShow] = React.useState(false);
+  const [err, setErr] = React.useState("");
 
   const submit = (e) => {
     e.preventDefault();
-    if (!email || !pwd) { setErr("Please fill all fields."); return; }
-    if (email === "wrong") { setErr("Invalid email or password. Please try again."); return; }
+    if (!email || !pwd) {
+      setErr("Please fill all fields.");
+      return;
+    }
+    if (email === "wrong") {
+      setErr("Invalid email or password. Please try again.");
+      return;
+    }
     onLogin();
   };
 
@@ -30,12 +36,29 @@ function LoginScreen({ onLogin }) {
               <span className="login-logo-mark">B</span>
               <span className="login-logo-text">BLOCKBOARD</span>
             </div>
-            <h2>Score every block.<br/>Crown every champion.</h2>
-            <p>The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records.</p>
+            <h2>
+              Score every block.
+              <br />
+              Crown every champion.
+            </h2>
+            <p>
+              The admin command center for your community's Minecraft
+              tournaments. Multi-round scoring, real-time leaderboards, and
+              audit-ready event records.
+            </p>
             <div className="login-stats">
-              <div><b>240+</b><span>Events run</span></div>
-              <div><b>5,400+</b><span>Players scored</span></div>
-              <div><b>16</b><span>Server admins</span></div>
+              <div>
+                <b>240+</b>
+                <span>Events run</span>
+              </div>
+              <div>
+                <b>5,400+</b>
+                <span>Players scored</span>
+              </div>
+              <div>
+                <b>16</b>
+                <span>Server admins</span>
+              </div>
             </div>
           </div>
         </div>
@@ -50,42 +73,55 @@ function LoginScreen({ onLogin }) {
 
             {err && (
               <div className="login-err">
-                <Icon name="warning" size={16}/> {err}
+                <Icon name="warning" size={16} /> {err}
               </div>
             )}
 
-            <form onSubmit={submit} className="col" style={{gap: 14}}>
+            <form onSubmit={submit} className="col" style={{ gap: 14 }}>
               <div className="field">
                 <label>Email address</label>
                 <div className="input-with-icon">
-                  <Icon name="search" size={16}/>
-                  <input className="input" type="email" placeholder="you@blockboard.lk"
-                    value={email} onChange={e => setEmail(e.target.value)} />
+                  <Icon name="search" size={16} />
+                  <input
+                    className="input"
+                    type="email"
+                    placeholder="you@blockboard.lk"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
                 </div>
               </div>
 
               <div className="field">
                 <label>Password</label>
                 <div className="input-with-icon">
-                  <Icon name="lock" size={16}/>
-                  <input className="input" type={show ? "text" : "password"}
-                    value={pwd} onChange={e => setPwd(e.target.value)} />
+                  <Icon name="lock" size={16} />
+                  <input
+                    className="input"
+                    type={show ? "text" : "password"}
+                    value={pwd}
+                    onChange={(e) => setPwd(e.target.value)}
+                  />
                   <span className="tail" onClick={() => setShow(!show)}>
-                    <Icon name={show ? "eyeOff" : "eye"} size={16}/>
+                    <Icon name={show ? "eyeOff" : "eye"} size={16} />
                   </span>
                 </div>
               </div>
 
-              <button type="submit" className="btn primary" style={{padding: "13px 18px", marginTop: 6}}>
-                Sign In <Icon name="arrowR" size={16}/>
+              <button
+                type="submit"
+                className="btn primary"
+                style={{ padding: "13px 18px", marginTop: 6 }}
+              >
+                Sign In <Icon name="arrowR" size={16} />
               </button>
             </form>
 
-            <div className="login-divider"><span>or continue with</span></div>
+            {/* <div className="login-divider"><span>or continue with</span></div>
 
             <button className="btn ghost" style={{width: "100%", padding: "12px 18px"}}>
               <Icon name="google" size={16}/> Continue with Google
-            </button>
+            </button> */}
 
             <p className="login-footer">
               Having trouble signing in? <a>Contact your Super Admin</a>.

@@ -26,17 +26,23 @@ export const auth = betterAuth({
     enabled: true,
     autoSignIn: true,
     sendResetPassword: async ({ user, url }) => {
-      const from = process.env.SMTP_FROM ?? 'BLOCKBOARD <noreply@blockboard.lk>'
+      let siteName = 'BLOCKBOARD'
+      try {
+        const result = await pool.query('SELECT site_title FROM site_config LIMIT 1')
+        siteName = result.rows[0]?.site_title ?? 'BLOCKBOARD'
+      } catch { /* use default */ }
+
+      const from = process.env.SMTP_FROM ?? `${siteName} <noreply@blockboard.lk>`
       await transporter.sendMail({
         from,
         to: user.email,
-        subject: 'Reset your BLOCKBOARD password',
+        subject: `Reset your ${siteName} password`,
         html: `
           <div style="font-family:sans-serif;max-width:480px;margin:0 auto;padding:32px 24px;background:#1a0a0a;color:#fff;border-radius:16px">
-            <div style="font-size:22px;font-weight:800;letter-spacing:0.06em;color:#ec5751;margin-bottom:24px">BLOCKBOARD</div>
+            <div style="font-size:22px;font-weight:800;letter-spacing:0.06em;color:#ec5751;margin-bottom:24px">${siteName}</div>
             <h2 style="margin:0 0 12px;font-size:20px;font-weight:700">Reset your password</h2>
             <p style="margin:0 0 24px;font-size:14px;color:rgba(255,255,255,0.7);line-height:1.6">
-              Someone requested a password reset for your BLOCKBOARD account (<b>${user.email}</b>).<br>
+              Someone requested a password reset for your ${siteName} account (<b>${user.email}</b>).<br>
               Click the button below to choose a new password. This link expires in 1 hour.
             </p>
             <a href="${url}" style="display:inline-block;padding:13px 28px;background:#ec5751;color:#fff;border-radius:10px;font-weight:700;font-size:14px;text-decoration:none">

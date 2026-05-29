@@ -8,10 +8,11 @@ import { createServiceClient } from '@/lib/supabase/server'
 export async function generateMetadata(): Promise<Metadata> {
   try {
     const supabase = createServiceClient()
-    const { data } = await supabase.from('site_config').select('site_title, site_description').limit(1).single()
+    const { data } = await supabase.from('site_config').select('site_title, site_description, logo_url').limit(1).single()
     return {
       title: data?.site_title ?? 'BLOCKBOARD — Minecraft Event Scoreboard',
       description: data?.site_description ?? 'Minecraft team event scoreboard admin dashboard',
+      ...(data?.logo_url ? { icons: { icon: data.logo_url } } : {}),
     }
   } catch {
     return {
