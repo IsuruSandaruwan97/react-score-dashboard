@@ -1,5 +1,5 @@
-import { redirect } from 'next/navigation'
+import { WinnersClient } from './winners/WinnersClient'
 
 export default function RootPage() {
-  redirect('/login')
+  return <WinnersClient />
 }
