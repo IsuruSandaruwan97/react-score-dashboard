@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import type { StreamConfig } from '@/types'
 import { Icon } from '@/components/ui/icons'
 import { WINNER_THEMES, WinnersDecor, type WinnerTheme } from '../winners/WinnersClient'
 import winnerStyles from '../winners/WinnersClient.module.css'
@@ -8,24 +9,8 @@ import styles from './ScoreboardClient.module.css'
 
 type Mode = 'auto' | 'countdown' | 'live'
 
-interface StreamConfig {
-  on: boolean
-  name: string
-  url: string
-}
-
-interface SavedConfig {
-  theme?: WinnerTheme
-  mode?: Mode
-  startISO?: string
-  streams?: StreamConfig[]
-  createdAtMs?: number
-}
-
-const STORAGE_KEY = 'bb_scoreboard_cfg_v1'
-
 const DEFAULT_STREAMS: StreamConfig[] = [
-  { on: true, name: 'Main Stage', url: '' },
+  { on: false, name: 'Main Stage', url: '' },
   { on: false, name: 'Cam 2', url: '' },
   { on: false, name: 'Cam 3', url: '' },
 ]
@@ -34,23 +19,6 @@ function defaultStartIso() {
   const date = new Date(Date.now() + (2 * 24 + 6) * 3600 * 1000)
   date.setSeconds(0, 0)
   return date.toISOString().slice(0, 16)
-}
-
-function loadConfig(): SavedConfig {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    return raw ? (JSON.parse(raw) as SavedConfig) : {}
-  } catch {
-    return {}
-  }
-}
-
-function saveConfig(config: SavedConfig) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(config))
-  } catch {
-    // Local storage is only for design-preview tweaks.
-  }
 }
 
 function youtubeId(url: string) {
@@ -66,7 +34,7 @@ function pad(value: number) {
 }
 
 function useNow(active: boolean) {
-  const [now, setNow] = useState(() => Date.now())
+  const [now, setNow] = useState(0)
 
   useEffect(() => {
     const tick = () => setNow(Date.now())
@@ -212,6 +180,8 @@ function ScoreboardTweaks({
   streams,
   setStreams,
   isLive,
+  saving,
+  onSave,
   onClose,
 }: {
   theme: WinnerTheme
@@ -223,6 +193,8 @@ function ScoreboardTweaks({
   streams: StreamConfig[]
   setStreams: (streams: StreamConfig[]) => void
   isLive: boolean
+  saving: boolean
+  onSave: () => void
   onClose: () => void
 }) {
   const themes = Object.entries(WINNER_THEMES) as Array<[WinnerTheme, { label: string }]>
@@ -302,41 +274,36 @@ function ScoreboardTweaks({
           )}
         </div>
       ))}
+
+      <button type="button" className={styles.tweakButton} onClick={onSave} disabled={saving} style={{ marginTop: 8, width: '100%', justifyContent: 'center', fontWeight: 600 }}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
     </div>
   )
 }
 
-export function ScoreboardClient() {
-  const [theme, setTheme] = useState<WinnerTheme>('default')
-  const [mode, setMode] = useState<Mode>('auto')
-  const [startISO, setStartISO] = useState(defaultStartIso)
-  const [streams, setStreams] = useState<StreamConfig[]>(DEFAULT_STREAMS)
+interface InitialConfig {
+  initialTheme: string
+  initialMode: string
+  initialStartISO: string
+  initialStreams: StreamConfig[]
+  initialCreatedAtMs: number
+}
+
+export function ScoreboardClient({ initialTheme, initialMode, initialStartISO, initialStreams, initialCreatedAtMs }: InitialConfig) {
+  const [theme, setTheme] = useState<WinnerTheme>((initialTheme as WinnerTheme) || 'default')
+  const [mode, setMode] = useState<Mode>((initialMode as Mode) || 'auto')
+  const [startISO, setStartISO] = useState(initialStartISO)
+  const [streams, setStreams] = useState<StreamConfig[]>(initialStreams.length ? initialStreams : DEFAULT_STREAMS)
   const [tweaksOpen, setTweaksOpen] = useState(false)
   const [ready, setReady] = useState(false)
-  const [createdAtMs, setCreatedAtMs] = useState(() => Date.now())
-  const hydratedRef = useRef(false)
+  const [createdAtMs, setCreatedAtMs] = useState(initialCreatedAtMs)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
-    const hydrate = window.setTimeout(() => {
-      const saved = loadConfig()
-      if (saved.theme) setTheme(saved.theme)
-      if (saved.mode) setMode(saved.mode)
-      if (saved.startISO) setStartISO(saved.startISO)
-      if (saved.streams) setStreams(saved.streams)
-      if (saved.createdAtMs) setCreatedAtMs(saved.createdAtMs)
-      hydratedRef.current = true
-    }, 0)
     const timer = window.setTimeout(() => setReady(true), 60)
-    return () => {
-      window.clearTimeout(hydrate)
-      window.clearTimeout(timer)
-    }
+    return () => window.clearTimeout(timer)
   }, [])
-
-  useEffect(() => {
-    if (!hydratedRef.current) return
-    saveConfig({ theme, mode, startISO, streams, createdAtMs })
-  }, [createdAtMs, mode, startISO, streams, theme])
 
   const target = new Date(startISO).getTime()
   const now = useNow(mode === 'auto')
@@ -352,6 +319,30 @@ export function ScoreboardClient() {
     return () => window.removeEventListener('message', handler)
   }, [])
 
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await fetch('/api/site-config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scoreboard_theme: theme,
+          scoreboard_mode: mode,
+          scoreboard_start_iso: startISO,
+          scoreboard_streams: streams,
+          scoreboard_created_at_ms: createdAtMs,
+        }),
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function handleSetStartISO(value: string) {
+    setStartISO(value)
+    setCreatedAtMs(Date.now())
+  }
+
   return (
     <main className={`${winnerStyles.stage} ${winnerStyles[theme]} ${ready ? styles.ready : ''}`}>
       {isLive ? <Live theme={theme} streams={streams} /> : <Countdown target={target} theme={theme} startISO={startISO} createdAtMs={createdAtMs} />}
@@ -363,10 +354,12 @@ export function ScoreboardClient() {
           mode={mode}
           setMode={setMode}
           startISO={startISO}
-          setStartISO={setStartISO}
+          setStartISO={handleSetStartISO}
           streams={streams}
           setStreams={setStreams}
           isLive={isLive}
+          saving={saving}
+          onSave={handleSave}
           onClose={() => {
             setTweaksOpen(false)
             window.parent.postMessage({ type: '__edit_mode_dismissed' }, '*')

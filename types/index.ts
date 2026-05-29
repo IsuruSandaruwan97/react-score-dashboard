@@ -111,6 +111,12 @@ export interface Settings {
   updated_by: string | null
 }
 
+export interface StreamConfig {
+  on: boolean
+  name: string
+  url: string
+}
+
 export interface SiteConfig {
   id: string
   site_name: string
@@ -123,6 +129,14 @@ export interface SiteConfig {
   login_headline: string
   login_subtext: string
   cursor_tracking_enabled: boolean
+  scoreboard_theme: string
+  scoreboard_mode: string
+  scoreboard_start_iso: string
+  scoreboard_streams: StreamConfig[]
+  scoreboard_created_at_ms: number
+  winners_event_id: string | null
+  winners_count: number
+  winners_confetti: boolean
   updated_at: string
   updated_by: string | null
 }

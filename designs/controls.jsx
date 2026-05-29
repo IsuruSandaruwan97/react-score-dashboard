@@ -1,25 +1,45 @@
 // Custom dropdown + number input components for BLOCKBOARD
 
-function BBSelect({ value, onChange, options, placeholder, width, style, sm, disabled }) {
+function BBSelect({
+  value,
+  onChange,
+  options,
+  placeholder,
+  width,
+  style,
+  sm,
+  disabled,
+}) {
   // options can be [{value, label, color, swatch, hint}] or [string]
-  const norm = options.map(o => typeof o === "string" ? { value: o, label: o } : o);
+  const norm = options.map((o) =>
+    typeof o === "string" ? { value: o, label: o } : o,
+  );
   const [open, setOpen] = React.useState(false);
   const [hover, setHover] = React.useState(-1);
   const wrapRef = React.useRef();
   const menuRef = React.useRef();
 
-  const current = norm.find(o => o.value === value);
+  const current = norm.find((o) => o.value === value);
 
   React.useEffect(() => {
     if (!open) return;
     const onDoc = (e) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false);
+      if (wrapRef.current && !wrapRef.current.contains(e.target))
+        setOpen(false);
     };
     const onKey = (e) => {
-      if (e.key === "Escape") { setOpen(false); }
-      else if (e.key === "ArrowDown") { e.preventDefault(); setHover(h => Math.min(norm.length - 1, h + 1)); }
-      else if (e.key === "ArrowUp") { e.preventDefault(); setHover(h => Math.max(0, h - 1)); }
-      else if (e.key === "Enter" && hover >= 0) { onChange(norm[hover].value); setOpen(false); }
+      if (e.key === "Escape") {
+        setOpen(false);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setHover((h) => Math.min(norm.length - 1, h + 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setHover((h) => Math.max(0, h - 1));
+      } else if (e.key === "Enter" && hover >= 0) {
+        onChange(norm[hover].value);
+        setOpen(false);
+      }
     };
     document.addEventListener("mousedown", onDoc);
     document.addEventListener("keydown", onKey);
@@ -29,28 +49,76 @@ function BBSelect({ value, onChange, options, placeholder, width, style, sm, dis
     };
   }, [open, hover, norm, onChange]);
 
-  React.useEffect(() => { if (open) setHover(norm.findIndex(o => o.value === value)); }, [open]);
+  React.useEffect(() => {
+    if (open) setHover(norm.findIndex((o) => o.value === value));
+  }, [open]);
 
   return (
-    <div ref={wrapRef} className={"bbsel " + (open ? "open " : "") + (sm ? "sm " : "") + (disabled ? "disabled " : "")} style={{width, ...style}}>
-      <button type="button" className="bbsel-trigger" onClick={() => !disabled && setOpen(!open)}>
-        {current?.swatch && <span className="bbsel-swatch" style={{background: current.swatch}}/>}
-        <span className="bbsel-value">{current ? current.label : <span className="muted">{placeholder || "Select…"}</span>}</span>
-        <Icon name="chevD" size={14} className="bbsel-caret"/>
+    <div
+      ref={wrapRef}
+      className={
+        "bbsel " +
+        (open ? "open " : "") +
+        (sm ? "sm " : "") +
+        (disabled ? "disabled " : "")
+      }
+      style={{ width, ...style }}
+    >
+      <button
+        type="button"
+        className="bbsel-trigger"
+        onClick={() => !disabled && setOpen(!open)}
+      >
+        {current?.swatch && (
+          <span
+            className="bbsel-swatch"
+            style={{ background: current.swatch }}
+          />
+        )}
+        <span className="bbsel-value">
+          {current ? (
+            current.label
+          ) : (
+            <span className="muted">{placeholder || "Select…"}</span>
+          )}
+        </span>
+        <Icon name="chevD" size={14} className="bbsel-caret" />
       </button>
       {open && (
         <div ref={menuRef} className="bbsel-menu">
           {norm.map((o, i) => (
-            <button key={o.value} type="button"
-              className={"bbsel-opt " + (o.value === value ? "selected " : "") + (i === hover ? "hover " : "")}
-              onClick={() => { onChange(o.value); setOpen(false); }}
-              onMouseEnter={() => setHover(i)}>
-              {o.swatch && <span className="bbsel-swatch" style={{background: o.swatch}}/>}
-              <span style={{flex: 1, textAlign: "left"}}>
+            <button
+              key={o.value}
+              type="button"
+              className={
+                "bbsel-opt " +
+                (o.value === value ? "selected " : "") +
+                (i === hover ? "hover " : "")
+              }
+              onClick={() => {
+                onChange(o.value);
+                setOpen(false);
+              }}
+              onMouseEnter={() => setHover(i)}
+            >
+              {o.swatch && (
+                <span
+                  className="bbsel-swatch"
+                  style={{ background: o.swatch }}
+                />
+              )}
+              <span style={{ flex: 1, textAlign: "left" }}>
                 {o.label}
-                {o.hint && <span className="muted" style={{fontSize: 11, marginLeft: 6}}>{o.hint}</span>}
+                {o.hint && (
+                  <span
+                    className="muted"
+                    style={{ fontSize: 11, marginLeft: 6 }}
+                  >
+                    {o.hint}
+                  </span>
+                )}
               </span>
-              {o.value === value && <Icon name="check" size={14}/>}
+              {o.value === value && <Icon name="check" size={14} />}
             </button>
           ))}
         </div>
@@ -130,7 +198,17 @@ function BBSelect({ value, onChange, options, placeholder, width, style, sm, dis
   );
 }
 
-function BBNumber({ value, onChange, min = 0, max = 9999, step = 1, width, style, disabled, invalid }) {
+function BBNumber({
+  value,
+  onChange,
+  min = 0,
+  max = 9999,
+  step = 1,
+  width,
+  style,
+  disabled,
+  invalid,
+}) {
   const v = Number(value) || 0;
   const dec = () => onChange(Math.max(min, v - step));
   const inc = () => onChange(Math.min(max, v + step));
@@ -138,24 +216,65 @@ function BBNumber({ value, onChange, min = 0, max = 9999, step = 1, width, style
   const atMax = v >= max;
   const onInput = (e) => {
     const n = e.target.value === "" ? "" : Number(e.target.value);
-    if (n === "") { onChange(min); return; }
+    if (n === "") {
+      onChange(min);
+      return;
+    }
     if (Number.isNaN(n)) return;
     onChange(Math.max(min, Math.min(max, n)));
   };
 
   return (
-    <div className={"bbnum " + (disabled ? "disabled " : "") + (invalid ? "invalid " : "")} style={{width, ...style}}>
-      <button type="button" className="bbnum-btn" onClick={dec} disabled={atMin || disabled} aria-label="Decrement">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-          <path d="M5 12h14"/>
+    <div
+      className={
+        "bbnum " + (disabled ? "disabled " : "") + (invalid ? "invalid " : "")
+      }
+      style={{ width, ...style }}
+    >
+      <button
+        type="button"
+        className="bbnum-btn"
+        onClick={dec}
+        disabled={atMin || disabled}
+        aria-label="Decrement"
+      >
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        >
+          <path d="M5 12h14" />
         </svg>
       </button>
-      <input className="bbnum-input" type="text" inputMode="numeric"
-        value={v} onChange={onInput}
-        disabled={disabled}/>
-      <button type="button" className="bbnum-btn" onClick={inc} disabled={atMax || disabled} aria-label="Increment">
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-          <path d="M12 5v14M5 12h14"/>
+      <input
+        className="bbnum-input"
+        type="text"
+        inputMode="numeric"
+        value={v}
+        onChange={onInput}
+        disabled={disabled}
+      />
+      <button
+        type="button"
+        className="bbnum-btn"
+        onClick={inc}
+        disabled={atMax || disabled}
+        aria-label="Increment"
+      >
+        <svg
+          width="12"
+          height="12"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+        >
+          <path d="M12 5v14M5 12h14" />
         </svg>
       </button>
       <style>{`

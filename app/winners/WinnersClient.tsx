@@ -16,15 +16,9 @@ interface ThemeConfig {
   confettiShape: ConfettiShape
 }
 
-interface Player {
-  id: number
+interface Winner {
+  id: string
   name: string
-  ign: string
-  event: string
-  scores: Record<string, number>
-}
-
-interface Winner extends Player {
   total: number
 }
 
@@ -61,22 +55,6 @@ export const WINNER_THEMES: Record<WinnerTheme, ThemeConfig> = {
   },
 }
 
-const PLAYERS: Player[] = [
-  { id: 1, name: 'Kasun Silva', ign: 'DiamondKing', event: 'vesak-2025', scores: { r1: 248, r2: 256, r3: 218 } },
-  { id: 2, name: 'Tharushi Perera', ign: 'EnderQueen', event: 'vesak-2025', scores: { r1: 232, r2: 264, r3: 240 } },
-  { id: 3, name: 'Ravindu Jayalath', ign: 'RedstoneRev', event: 'vesak-2025', scores: { r1: 220, r2: 252, r3: 226 } },
-  { id: 4, name: 'Sahan Bandara', ign: 'NetherWolf', event: 'vesak-2025', scores: { r1: 210, r2: 230, r3: 215 } },
-  { id: 5, name: 'Dilini Kumara', ign: 'PixelDilly', event: 'vesak-2025', scores: { r1: 205, r2: 220, r3: 198 } },
-  { id: 6, name: 'Hashan Ekanayake', ign: 'BlockHash', event: 'vesak-2025', scores: { r1: 198, r2: 210, r3: 192 } },
-  { id: 7, name: 'Sashi Madurangi', ign: 'EmeraldSash', event: 'vesak-2025', scores: { r1: 188, r2: 200, r3: 184 } },
-  { id: 8, name: 'Mohammed Faris', ign: 'ObsidianF', event: 'vesak-2025', scores: { r1: 180, r2: 195, r3: 178 } },
-  { id: 13, name: 'Ashan Gunaratne', ign: 'CraftAsh', event: 'vesak-2025', scores: { r1: 175, r2: 188, r3: 170 } },
-  { id: 14, name: 'Yasiru Mendis', ign: 'GoldYasiru', event: 'vesak-2025', scores: { r1: 168, r2: 180, r3: 165 } },
-  { id: 9, name: 'Anjali Senanayake', ign: 'QuartzCraft', event: 'awurudu-2025', scores: {} },
-  { id: 10, name: 'Buddhika Rathnayake', ign: 'CopperBuddy', event: 'awurudu-2025', scores: {} },
-  { id: 11, name: 'Iresh Karunaratne', ign: 'LapisPrince', event: 'awurudu-2025', scores: {} },
-]
-
 const AVATAR_GRADIENTS = [
   'linear-gradient(135deg,#ec5751,#b13b37)',
   'linear-gradient(135deg,#6bce4d,#3f9c2c)',
@@ -84,17 +62,6 @@ const AVATAR_GRADIENTS = [
   'linear-gradient(135deg,#b56bd4,#884ba0)',
   'linear-gradient(135deg,#f5b945,#c98a1c)',
 ]
-
-function getWinners(eventId: string): Winner[] {
-  return PLAYERS
-    .filter((player) => player.event === eventId)
-    .map((player) => ({
-      ...player,
-      total: Object.values(player.scores).reduce((sum, score) => sum + score, 0),
-    }))
-    .filter((player) => player.total > 0)
-    .sort((a, b) => b.total - a.total)
-}
 
 function initials(name: string) {
   return name
@@ -248,7 +215,6 @@ function PodiumCard({ player, rank, show, gradientIndex }: { player: Winner; ran
         {initials(player.name)}
       </div>
       <div className={styles.pname}>{player.name}</div>
-      <span className={styles.pign}>{player.ign}</span>
       <div className={styles.pscore}>{score.toLocaleString()}</div>
       <div className={styles.pscoreLabel}>points</div>
       <div className={styles.pbase}>#{rank}</div>
@@ -268,7 +234,6 @@ function RestRow({ player, rank, show, gradientIndex, delay }: { player: Winner;
         </div>
         <div className={styles.rtext}>
           <div className={styles.rname}>{player.name}</div>
-          <span className={styles.rign}>{player.ign}</span>
         </div>
       </div>
       <div className={styles.rscore}>
@@ -462,7 +427,9 @@ function WinnersTweaks({
   confettiOn,
   setConfettiOn,
   onReplay,
+  onSave,
   onClose,
+  saving,
   maxCount,
 }: {
   theme: WinnerTheme
@@ -472,7 +439,9 @@ function WinnersTweaks({
   confettiOn: boolean
   setConfettiOn: (next: (current: boolean) => boolean) => void
   onReplay: () => void
+  onSave: () => void
   onClose: () => void
+  saving: boolean
   maxCount: number
 }) {
   const themes = Object.entries(WINNER_THEMES) as Array<[WinnerTheme, ThemeConfig]>
@@ -505,25 +474,33 @@ function WinnersTweaks({
         <Icon name="refresh" size={14} />
         Replay animation
       </button>
+      <button type="button" className={styles.tweakButton} onClick={onSave} disabled={saving} style={{ marginTop: 8, width: '100%', justifyContent: 'center', fontWeight: 600 }}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
     </div>
   )
 }
 
-export function WinnersClient() {
-  const [theme, setTheme] = useState<WinnerTheme>('default')
-  const [count, setCount] = useState(10)
-  const [confettiOn, setConfettiOn] = useState(true)
+interface Props {
+  initialWinners: { id: string; name: string; total: number }[]
+  initialTheme: WinnerTheme
+  initialCount: number
+  initialConfetti: boolean
+  eventName: string
+}
+
+export function WinnersClient({ initialWinners, initialTheme, initialCount, initialConfetti, eventName }: Props) {
+  const [theme, setTheme] = useState<WinnerTheme>(initialTheme)
+  const [count, setCount] = useState(Math.min(initialCount, Math.max(3, initialWinners.length)))
+  const [confettiOn, setConfettiOn] = useState(initialConfetti)
   const [step, setStep] = useState(0)
   const [fireKey, setFireKey] = useState(0)
   const [replay, setReplay] = useState(0)
   const [tweaksOpen, setTweaksOpen] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   const config = WINNER_THEMES[theme]
-  const eventId = theme === 'awurudu' ? 'awurudu-2025' : 'vesak-2025'
-  let winners = getWinners(eventId)
-  if (winners.length < 3) winners = getWinners('vesak-2025')
-  winners = winners.slice(0, count)
-
+  const winners = initialWinners.slice(0, count)
   const top3 = winners.slice(0, 3)
   const rest = winners.slice(3)
   const podiumOrder = [top3[1], top3[0], top3[2]].filter((winner): winner is Winner => Boolean(winner))
@@ -551,8 +528,43 @@ export function WinnersClient() {
     return () => window.removeEventListener('message', handler)
   }, [])
 
+  async function handleSave() {
+    setSaving(true)
+    try {
+      await fetch('/api/site-config', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          scoreboard_theme: theme,
+          winners_count: count,
+          winners_confetti: confettiOn,
+        }),
+      })
+    } finally {
+      setSaving(false)
+    }
+  }
+
   const visible = (rank: number) => (rank === 3 ? step >= 2 : rank === 2 ? step >= 3 : step >= 4)
-  const gradientFor = (id: number) => winners.findIndex((winner) => winner.id === id)
+  const gradientFor = (id: string) => initialWinners.findIndex(w => w.id === id)
+
+  if (initialWinners.length === 0) {
+    return (
+      <main className={`${styles.stage} ${styles[theme]}`}>
+        <WinnersDecor theme={theme} />
+        <div className={styles.content}>
+          <header className={`${styles.head} ${styles.headShow}`}>
+            <span className={styles.kicker}>
+              <span className={styles.kickerDot} />
+              {config.kicker}
+            </span>
+            <h1 className={styles.title}>{eventName || config.title}</h1>
+            <p className={styles.sub}>No results available yet. Configure a winners event in Settings.</p>
+          </header>
+        </div>
+      </main>
+    )
+  }
 
   return (
     <main className={`${styles.stage} ${styles[theme]}`}>
@@ -565,9 +577,9 @@ export function WinnersClient() {
             <span className={styles.kickerDot} />
             {config.kicker}
           </span>
-          <h1 className={styles.title}>{config.title}</h1>
+          <h1 className={styles.title}>{eventName || config.title}</h1>
           <p className={styles.sub}>
-            Congratulations to our <b>top {winners.length}</b> builders · {top3[0] ? `Champion ${top3[0].ign}` : ''}
+            Congratulations to our <b>top {winners.length}</b> builders{top3[0] ? ` · Champion ${top3[0].name}` : ''}
           </p>
         </header>
 
@@ -587,7 +599,7 @@ export function WinnersClient() {
           </section>
         )}
 
-        <div className={styles.foot}>5 rounds · scored by event admins · BLOCKBOARD</div>
+        <div className={styles.foot}>Scored by event admins · BLOCKBOARD</div>
       </div>
 
       {tweaksOpen && (
@@ -599,11 +611,13 @@ export function WinnersClient() {
           confettiOn={confettiOn}
           setConfettiOn={setConfettiOn}
           onReplay={() => setReplay((value) => value + 1)}
+          onSave={handleSave}
           onClose={() => {
             setTweaksOpen(false)
             window.parent.postMessage({ type: '__edit_mode_dismissed' }, '*')
           }}
-          maxCount={Math.max(3, getWinners(eventId).length || getWinners('vesak-2025').length)}
+          saving={saving}
+          maxCount={Math.max(3, initialWinners.length)}
         />
       )}
     </main>

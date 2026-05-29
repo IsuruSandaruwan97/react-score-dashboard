@@ -45,6 +45,14 @@ export async function PATCH(request: NextRequest) {
       login_headline?: string
       login_subtext?: string
       cursor_tracking_enabled?: boolean
+      scoreboard_theme?: string
+      scoreboard_mode?: string
+      scoreboard_start_iso?: string
+      scoreboard_streams?: unknown
+      scoreboard_created_at_ms?: number
+      winners_event_id?: string | null
+      winners_count?: number
+      winners_confetti?: boolean
     }
 
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString(), updated_by: admin.id }
@@ -58,6 +66,14 @@ export async function PATCH(request: NextRequest) {
     if (body.login_headline !== undefined) updates.login_headline = body.login_headline.trim()
     if (body.login_subtext !== undefined) updates.login_subtext = body.login_subtext.trim()
     if (body.cursor_tracking_enabled !== undefined) updates.cursor_tracking_enabled = Boolean(body.cursor_tracking_enabled)
+    if (body.scoreboard_theme !== undefined) updates.scoreboard_theme = body.scoreboard_theme
+    if (body.scoreboard_mode !== undefined) updates.scoreboard_mode = body.scoreboard_mode
+    if (body.scoreboard_start_iso !== undefined) updates.scoreboard_start_iso = body.scoreboard_start_iso
+    if (body.scoreboard_streams !== undefined) updates.scoreboard_streams = body.scoreboard_streams
+    if (body.scoreboard_created_at_ms !== undefined) updates.scoreboard_created_at_ms = Number(body.scoreboard_created_at_ms)
+    if (body.winners_event_id !== undefined) updates.winners_event_id = body.winners_event_id || null
+    if (body.winners_count !== undefined) updates.winners_count = Math.max(1, Math.min(100, Number(body.winners_count)))
+    if (body.winners_confetti !== undefined) updates.winners_confetti = Boolean(body.winners_confetti)
 
     const { error } = await supabase.from('site_config').update(updates).neq('id', '00000000-0000-0000-0000-000000000000')
     if (error) throw new Error(error.message)
