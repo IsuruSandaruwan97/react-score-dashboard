@@ -344,7 +344,7 @@ export function ScoreboardClient({ initialTheme, initialMode, initialStartISO, i
   }
 
   return (
-    <main className={`${winnerStyles.stage} ${winnerStyles[theme]} ${ready ? styles.ready : ''}`}>
+    <main className={`${winnerStyles.stage} ${winnerStyles[theme]} ${styles.page} ${ready ? styles.ready : ''}`}>
       {isLive ? <Live theme={theme} streams={streams} /> : <Countdown target={target} theme={theme} startISO={startISO} createdAtMs={createdAtMs} />}
 
       {tweaksOpen && (
