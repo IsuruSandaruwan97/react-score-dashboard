@@ -10,12 +10,23 @@ export async function GET(request: NextRequest) {
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const roundId = request.nextUrl.searchParams.get('roundId')
-    if (!roundId) return NextResponse.json({ error: 'roundId required' }, { status: 400 })
+    const eventId = request.nextUrl.searchParams.get('eventId')
+
+    if (!roundId && !eventId) return NextResponse.json({ error: 'roundId or eventId required' }, { status: 400 })
 
     const supabase = createServiceClient()
 
+    if (eventId) {
+      const { data, error } = await supabase.rpc('get_event_leaderboard', {
+        p_event_id: eventId,
+        p_limit: 10,
+      })
+      if (error) throw new Error(error.message)
+      return NextResponse.json({ leaderboard: data ?? [] })
+    }
+
     const { data, error } = await supabase.rpc('get_round_leaderboard', {
-      p_round_id: roundId,
+      p_round_id: roundId!,
       p_limit: 10,
     })
 

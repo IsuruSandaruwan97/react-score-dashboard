@@ -17,6 +17,7 @@ export default async function ScoreEntryPage({ params }: Props) {
       .from('events')
       .select(`
         id, name, banner_color, is_enabled,
+        rounds_connected, connected_rounds_advance_count,
         rounds:rounds(id, name, order_index, is_enabled, scoring_criteria(id, name, max_score, order_index))
       `)
       .eq('id', id)

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, Fragment } from 'react'
 import Link from 'next/link'
 import { Icon } from '@/components/ui/icons'
 import { Pagination } from '@/components/ui/pagination'
@@ -14,7 +14,7 @@ import type { LeaderboardEntry, ScorePresenceCursor } from '@/types'
 
 interface Criterion { id: string; name: string; max_score: number | null; order_index: number }
 interface Round { id: string; name: string; order_index: number; is_enabled: boolean; scoring_criteria: Criterion[] }
-interface EventData { id: string; name: string; banner_color: string; is_enabled: boolean; rounds: Round[] }
+interface EventData { id: string; name: string; banner_color: string; is_enabled: boolean; rounds: Round[]; rounds_connected: boolean; connected_rounds_advance_count: number | null }
 interface AdminInfo { id: string; role: string; name: string }
 interface PlayerRow { id: string; field_values: Record<string, string | number>; created_at: string }
 
@@ -33,6 +33,8 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   const [debouncedSearch, setDebouncedSearch] = useState('')
   const [sortBy, setSortBy] = useState<'default' | 'score-desc' | 'score-asc' | 'name-asc' | 'name-desc'>('default')
   const [loading, setLoading] = useState(true)
+  const [advancingPlayerIds, setAdvancingPlayerIds] = useState<Set<string>>(new Set())
+  const [advancingLoaded, setAdvancingLoaded] = useState(!event.rounds_connected)
   const [savingState, setSavingState] = useState<'saved' | 'saving'>('saved')
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
   const [editingCell, setEditingCell] = useState<{ playerId: string; criterionId: string } | null>(null)
@@ -71,9 +73,13 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   const fetchPlayers = useCallback(async () => {
     setLoading(true)
     try {
+      const currentRound = rounds.find(r => r.id === activeRoundId)
+      const isNonFirstRound = event.rounds_connected && (currentRound?.order_index ?? 0) > 0
+
       const q = new URLSearchParams({
-        page: String(page),
-        pageSize: String(PAGE_SIZE),
+        // In connected mode round 2+, fetch all players so we can filter to advancing ones
+        page: isNonFirstRound ? '1' : String(page),
+        pageSize: isNonFirstRound ? '1000' : String(PAGE_SIZE),
         eventId: event.id,
       })
       if (debouncedSearch) q.set('search', debouncedSearch)
@@ -89,7 +95,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
     } finally {
       setLoading(false)
     }
-  }, [event.id, page, debouncedSearch, toast])
+  }, [event.id, event.rounds_connected, activeRoundId, page, debouncedSearch, toast])
 
   useEffect(() => { fetchPlayers() }, [fetchPlayers])
 
@@ -104,14 +110,37 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRoundId])
 
-  // Fetch leaderboard
+  // Fetch which players advanced from the previous round (connected rounds only)
+  useEffect(() => {
+    if (!event.rounds_connected || !event.connected_rounds_advance_count) {
+      setAdvancingPlayerIds(new Set())
+      setAdvancingLoaded(true)
+      return
+    }
+    const prevRound = rounds.find(r => r.order_index === (activeRound?.order_index ?? 0) - 1)
+    if (!prevRound) {
+      // First round — no previous round, no elimination
+      setAdvancingPlayerIds(new Set())
+      setAdvancingLoaded(true)
+      return
+    }
+    setAdvancingLoaded(false)
+    fetch(`/api/events/${event.id}/advancing-players?fromRoundId=${prevRound.id}`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(json => {
+        setAdvancingPlayerIds(new Set<string>((json.advancing ?? []).map((a: { player_id: string }) => a.player_id)))
+      })
+      .catch(() => setAdvancingPlayerIds(new Set()))
+      .finally(() => setAdvancingLoaded(true))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id, event.rounds_connected, activeRoundId])
+
   const fetchLeaderboard = useCallback(async () => {
-    if (!activeRoundId) return
-    const res = await fetch(`/api/leaderboard?roundId=${activeRoundId}`, { cache: 'no-store' })
+    const res = await fetch(`/api/leaderboard?eventId=${event.id}`, { cache: 'no-store' })
     if (!res.ok) return
     const json = await res.json()
     setLeaderboard(json.leaderboard ?? [])
-  }, [activeRoundId])
+  }, [event.id])
 
   useEffect(() => { fetchLeaderboard() }, [fetchLeaderboard])
 
@@ -178,8 +207,18 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
     }
   }, [updateCursor, clearCursor])
 
+  const isNotFirstRound = event.rounds_connected && (activeRound?.order_index ?? 0) > 0
+  const isLastRound = event.rounds_connected && activeRound?.order_index === rounds.length - 1
+  const getIsEliminated = (playerId: string) =>
+    isNotFirstRound && advancingLoaded && advancingPlayerIds.size > 0 && !advancingPlayerIds.has(playerId)
+
+  // In connected rounds mode, round 2+ only shows advancing players
+  const sourcePlayers = isNotFirstRound && advancingLoaded && advancingPlayerIds.size > 0
+    ? players.filter(p => advancingPlayerIds.has(p.id))
+    : players
+
   // Compute displayed players with optional sort
-  const displayedPlayers = [...players]
+  const displayedPlayers = [...sourcePlayers]
     .map(p => ({
       ...p,
       total: criteria.reduce((s, c) => s + (scores[`${p.id}:${c.id}`] ?? 0), 0),
@@ -192,6 +231,31 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
       return 0
     })
 
+  // Per-page ranks for cutoff divider (client-side, based on visible page only)
+  const currentPageRanks = (() => {
+    if (!event.rounds_connected) return new Map<string, number>()
+    const sorted = [...displayedPlayers].sort((a, b) => b.total - a.total)
+    const ranks = new Map<string, number>()
+    let rank = 1
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && sorted[i].total < sorted[i - 1].total) rank = i + 1
+      ranks.set(sorted[i].id, rank)
+    }
+    return ranks
+  })()
+
+  // Index in displayedPlayers after which to render the "cutoff" divider row
+  const cutoffAfterIndex = (() => {
+    if (!event.rounds_connected || !event.connected_rounds_advance_count || sortBy !== 'score-desc') return -1
+    const ac = event.connected_rounds_advance_count
+    let last = -1
+    for (let i = 0; i < displayedPlayers.length; i++) {
+      const rank = currentPageRanks.get(displayedPlayers[i].id)
+      if (rank !== undefined && rank <= ac) last = i
+    }
+    return last
+  })()
+
   return (
     <div className="bb-grid-aside-r" style={{ gap: 18 }}>
       <RemoteAdminCursors cursors={remoteCursors} />
@@ -202,6 +266,11 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
             <Icon name="chevL" size={14} /> Back to event
           </Link>
           <h2 style={{ margin: 0, fontSize: 22, fontWeight: 800, flex: 1 }}>{event.name}</h2>
+          {event.rounds_connected && (
+            <span className="badge" style={{ background: 'rgba(122,184,230,0.15)', color: 'var(--sky)', gap: 5, flexShrink: 0 }}>
+              <Icon name="target" size={11} /> Connected · Top {event.connected_rounds_advance_count} advance
+            </span>
+          )}
           <span className={`badge ${savingState === 'saved' ? 'active' : 'gold'}`}>
             {savingState === 'saved'
               ? <><Icon name="check" size={11} /> All changes saved</>
@@ -310,8 +379,11 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                 <tbody>
                   {displayedPlayers.map((p, i) => {
                     const showMedal = sortBy === 'score-desc'
+                    const playerEliminated = getIsEliminated(p.id)
+                    const cellReadOnly = isReadOnly || playerEliminated
                     return (
-                    <tr key={p.id}>
+                    <Fragment key={p.id}>
+                    <tr style={{ opacity: playerEliminated ? 0.38 : 1, transition: 'opacity 0.2s' }}>
                       <td>
                         <div style={{
                           width: 28, height: 28, borderRadius: 8, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 800, margin: '0 auto',
@@ -330,6 +402,11 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                             <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                               {resolvePlayerLabel(p.field_values, primaryField)}
                             </div>
+                            {isNotFirstRound && advancingLoaded && (
+                              <span className={`badge ${playerEliminated ? 'disabled' : 'active'}`} style={{ fontSize: 9, padding: '1px 5px', marginTop: 2, display: 'inline-block' }}>
+                                {playerEliminated ? 'Eliminated' : '✓ Advanced'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </td>
@@ -346,7 +423,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                             style={{ textAlign: 'center', padding: 6 }}
                             className={flashing ? 'cell-flash' : ''}
                           >
-                            {locked ? (
+                            {locked && !playerEliminated ? (
                               <div
                                 title={`Locked by ${locked}`}
                                 style={{
@@ -358,7 +435,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                               >
                                 <Icon name="lock" size={10} /> {locked.split(' ')[0]}
                               </div>
-                            ) : isEditing ? (
+                            ) : isEditing && !playerEliminated ? (
                               <input
                                 ref={inputRef}
                                 type="number"
@@ -378,17 +455,17 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                               />
                             ) : (
                               <div
-                                onClick={isReadOnly ? undefined : () => startEdit(p.id, c.id, score ?? null)}
+                                onClick={cellReadOnly ? undefined : () => startEdit(p.id, c.id, score ?? null)}
                                 style={{
                                   padding: '5px 10px', borderRadius: 8,
-                                  cursor: isReadOnly ? 'default' : 'pointer',
+                                  cursor: cellReadOnly ? 'default' : 'pointer',
                                   background: score != null ? 'var(--surface-soft)' : 'transparent',
                                   fontSize: 14, fontWeight: score != null ? 600 : 400,
                                   color: score != null ? 'var(--text)' : 'var(--text-mute)',
                                   minWidth: 40, display: 'inline-block',
                                   transition: 'background 0.15s',
                                 }}
-                                title={isReadOnly ? undefined : 'Click to edit'}
+                                title={cellReadOnly ? undefined : 'Click to edit'}
                               >
                                 {score ?? '—'}
                               </div>
@@ -400,12 +477,26 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                         {p.total}
                       </td>
                     </tr>
+                    {event.rounds_connected && !isLastRound && cutoffAfterIndex === i && i < displayedPlayers.length - 1 && (
+                      <tr aria-hidden="true">
+                        <td colSpan={criteria.length + 3} style={{ padding: '2px 0', pointerEvents: 'none' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', color: 'var(--text-mute)', fontSize: 11 }}>
+                            <div style={{ flex: 1, borderTop: '1px dashed var(--border-strong)' }} />
+                            <span style={{ whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <Icon name="target" size={10} /> Top {event.connected_rounds_advance_count} advance to next round
+                            </span>
+                            <div style={{ flex: 1, borderTop: '1px dashed var(--border-strong)' }} />
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </Fragment>
                   )})}
 
                 </tbody>
               </table>
             </div>
-            <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
+            {!isNotFirstRound && <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />}
               </>
             )}
           </>
@@ -416,7 +507,10 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
       {/* Right panel — live leaderboard */}
       <div className="col" style={{ gap: 14 }}>
         <div className="bb-card">
-          <div className="card-h"><h3>Live Leaderboard</h3></div>
+          <div className="card-h">
+            <h3>Event Total</h3>
+            <span style={{ fontSize: 11, color: 'var(--text-3)' }}>All rounds combined</span>
+          </div>
           {leaderboard.length === 0 ? (
             <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No scores yet.</div>
           ) : (
@@ -458,6 +552,23 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
               <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'var(--voxel)', flexShrink: 0 }} />
               <span>Green flash = score updated in real time</span>
             </div>
+            {event.rounds_connected && (
+              <>
+                <div style={{ borderTop: '1px solid var(--border)', margin: '2px 0' }} />
+                <div className="row" style={{ gap: 6, color: 'var(--sky)' }}>
+                  <Icon name="target" size={13} />
+                  <span>Top {event.connected_rounds_advance_count} per round advance</span>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <Icon name="info" size={13} />
+                  <span>Tied players at the cutoff all advance</span>
+                </div>
+                <div className="row" style={{ gap: 6 }}>
+                  <Icon name="trophy" size={13} />
+                  <span>Final standings use total score across all rounds</span>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>

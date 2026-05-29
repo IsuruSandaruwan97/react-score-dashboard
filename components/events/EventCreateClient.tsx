@@ -3,6 +3,7 @@
 import { Fragment, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Icon } from '@/components/ui/icons'
+import { Toggle } from '@/components/ui/toggle'
 import { useToast } from '@/components/ui/toast'
 
 interface Admin { id: string; role: string; name: string }
@@ -25,6 +26,8 @@ interface InitialEvent {
   name: string
   description: string | null
   banner_color: string
+  rounds_connected: boolean
+  connected_rounds_advance_count: number | null
   rounds: Array<{
     id: string
     name: string
@@ -49,6 +52,8 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
   const [description, setDescription] = useState(initialEvent?.description ?? '')
   const [bannerColor, setBannerColor] = useState(initialEvent?.banner_color ?? '#c0392b')
   const [numRounds, setNumRounds] = useState(sortedRounds.length || 1)
+  const [roundsConnected, setRoundsConnected] = useState(initialEvent?.rounds_connected ?? false)
+  const [advanceCount, setAdvanceCount] = useState(initialEvent?.connected_rounds_advance_count ?? 3)
 
   // Step 2
   const [rounds, setRounds] = useState<RoundConfig[]>(
@@ -79,6 +84,7 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
     const errs: Record<string, string> = {}
     if (!name.trim()) errs.name = 'This field is required.'
     if (numRounds < 1) errs.numRounds = 'Value must be between 1 and 20.'
+    if (roundsConnected && (!advanceCount || advanceCount < 1)) errs.advanceCount = 'Value must be at least 1.'
     setErrors(errs)
     return Object.keys(errs).length === 0
   }
@@ -162,6 +168,8 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
         bannerColor,
         rounds,
         fields,
+        roundsConnected,
+        advanceCount: roundsConnected ? advanceCount : null,
       }
 
       if (mode === 'edit' && eventId) {
@@ -249,6 +257,35 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
               style={{ maxWidth: 160 }}
             />
             {errors.numRounds && <span className="err">{errors.numRounds}</span>}
+          </div>
+          <div style={{ padding: '14px 16px', background: 'var(--surface-soft)', borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}>
+              <Toggle checked={roundsConnected} onChange={setRoundsConnected} />
+              <div>
+                <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Connected Rounds</div>
+                <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-3)', lineHeight: 1.55 }}>
+                  Only the top N players advance from each round to the next.
+                  Players tied at position N all advance. Final standings are
+                  determined by total score across all rounds.
+                </p>
+              </div>
+            </div>
+            {roundsConnected && (
+              <div className="field" style={{ margin: 0, paddingLeft: 44 }}>
+                <label style={{ fontSize: 12 }}>Players advancing per round <span className="req">*</span></label>
+                <input
+                  className={`input${errors.advanceCount ? ' invalid' : ''}`}
+                  type="number" min={1}
+                  value={advanceCount}
+                  onChange={e => setAdvanceCount(parseInt(e.target.value) || 1)}
+                  style={{ maxWidth: 120, marginTop: 6 }}
+                />
+                <p style={{ margin: '4px 0 0', fontSize: 11, color: 'var(--text-mute)', lineHeight: 1.5 }}>
+                  If multiple players tie at this position, all tied players advance.
+                </p>
+                {errors.advanceCount && <span className="err">{errors.advanceCount}</span>}
+              </div>
+            )}
           </div>
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn primary" onClick={() => goToStep(2)}>
@@ -441,6 +478,12 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
                 {bannerColor}
               </div>
               <div style={{ marginTop: 4 }}><b>Rounds:</b> {numRounds}</div>
+              <div style={{ marginTop: 4 }}>
+                <b>Mode:</b>{' '}
+                {roundsConnected
+                  ? <>Connected Rounds — top <b>{advanceCount}</b> players advance per round</>
+                  : 'Independent Rounds'}
+              </div>
             </div>
           </div>
           <div className="bb-card col" style={{ gap: 12 }}>

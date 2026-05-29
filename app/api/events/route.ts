@@ -100,11 +100,19 @@ export async function POST(request: NextRequest) {
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const { name, description, bannerColor, rounds, fields } = await request.json()
+    const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount } = await request.json()
 
     const { data: event, error: evErr } = await supabase
       .from('events')
-      .insert({ name, description: description || null, banner_color: bannerColor, is_enabled: false, created_by: admin.id })
+      .insert({
+        name,
+        description: description || null,
+        banner_color: bannerColor,
+        is_enabled: false,
+        rounds_connected: roundsConnected ?? false,
+        connected_rounds_advance_count: roundsConnected ? (advanceCount ?? null) : null,
+        created_by: admin.id,
+      })
       .select('id').single()
     if (evErr || !event) throw new Error(evErr?.message ?? 'Failed to create event')
 

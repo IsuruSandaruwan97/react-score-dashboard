@@ -24,10 +24,16 @@ export async function PUT(
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const { name, description, bannerColor, rounds, fields } = await request.json()
+    const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount } = await request.json()
 
     const { error: evErr } = await supabase.from('events')
-      .update({ name, description: description || null, banner_color: bannerColor })
+      .update({
+        name,
+        description: description || null,
+        banner_color: bannerColor,
+        rounds_connected: roundsConnected ?? false,
+        connected_rounds_advance_count: roundsConnected ? (advanceCount ?? null) : null,
+      })
       .eq('id', eventId)
     if (evErr) throw new Error(evErr.message)
 
