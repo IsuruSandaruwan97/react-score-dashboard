@@ -23,6 +23,10 @@ export const getCurrentAdmin = cache(async (): Promise<Admin | null> => {
     .eq('id', session.user.id)
     .single()
 
+  if (admin) {
+    await supabase.from('user').update({ last_active_at: new Date().toISOString() }).eq('id', session.user.id)
+  }
+
   return (admin as Admin | null) ?? null
 })
 
