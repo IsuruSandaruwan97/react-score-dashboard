@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { Icon } from '@/components/ui/icons'
 import { Pagination } from '@/components/ui/pagination'
+import { Select } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useToast } from '@/components/ui/toast'
 import { getInitials, getAvatarColor } from '@/lib/utils'
@@ -28,6 +29,9 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   const [players, setPlayers] = useState<PlayerRow[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
+  const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [sortBy, setSortBy] = useState<'default' | 'score-desc' | 'score-asc' | 'name-asc' | 'name-desc'>('default')
   const [loading, setLoading] = useState(true)
   const [savingState, setSavingState] = useState<'saved' | 'saving'>('saved')
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([])
@@ -35,6 +39,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   const [inputValue, setInputValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const activeRound = rounds.find(r => r.id === activeRoundId)
   const criteria = activeRound?.scoring_criteria.sort((a, b) => a.order_index - b.order_index) ?? []
@@ -52,6 +57,17 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
     cursorTrackingEnabled,
   })
 
+  // Debounce search input
+  useEffect(() => {
+    if (searchTimer.current) clearTimeout(searchTimer.current)
+    searchTimer.current = setTimeout(() => {
+      setDebouncedSearch(search)
+      setPage(1)
+    }, 300)
+    return () => { if (searchTimer.current) clearTimeout(searchTimer.current) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search])
+
   const fetchPlayers = useCallback(async () => {
     setLoading(true)
     try {
@@ -60,6 +76,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
         pageSize: String(PAGE_SIZE),
         eventId: event.id,
       })
+      if (debouncedSearch) q.set('search', debouncedSearch)
       const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
       const json = await res.json()
       if (!res.ok) throw new Error(json.error ?? 'Failed to load players')
@@ -72,7 +89,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
     } finally {
       setLoading(false)
     }
-  }, [event.id, page, toast])
+  }, [event.id, page, debouncedSearch, toast])
 
   useEffect(() => { fetchPlayers() }, [fetchPlayers])
 
@@ -161,13 +178,19 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
     }
   }, [updateCursor, clearCursor])
 
-  // Compute ranked players for current page
-  const rankedPlayers = [...players]
+  // Compute displayed players with optional sort
+  const displayedPlayers = [...players]
     .map(p => ({
       ...p,
       total: criteria.reduce((s, c) => s + (scores[`${p.id}:${c.id}`] ?? 0), 0),
     }))
-    .sort((a, b) => b.total - a.total)
+    .sort((a, b) => {
+      if (sortBy === 'score-desc') return b.total - a.total
+      if (sortBy === 'score-asc') return a.total - b.total
+      if (sortBy === 'name-asc') return resolvePlayerLabel(a.field_values, primaryField).localeCompare(resolvePlayerLabel(b.field_values, primaryField))
+      if (sortBy === 'name-desc') return resolvePlayerLabel(b.field_values, primaryField).localeCompare(resolvePlayerLabel(a.field_values, primaryField))
+      return 0
+    })
 
   return (
     <div className="bb-grid-aside-r" style={{ gap: 18 }}>
@@ -196,16 +219,15 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
           {rounds.map((r, i) => (
             <button
               key={r.id}
-              onClick={() => r.is_enabled && setActiveRoundId(r.id)}
-              disabled={!r.is_enabled}
-              title={!r.is_enabled ? 'This round is not enabled' : ''}
+              onClick={() => setActiveRoundId(r.id)}
+              title={!r.is_enabled ? 'View only — round is not enabled' : ''}
               style={{
                 display: 'flex', alignItems: 'center', gap: 8,
-                padding: '8px 14px', borderRadius: 10, border: 'none', cursor: r.is_enabled ? 'pointer' : 'not-allowed',
+                padding: '8px 14px', borderRadius: 10, border: 'none', cursor: 'pointer',
                 background: activeRoundId === r.id ? 'var(--coral)' : 'transparent',
                 color: activeRoundId === r.id ? 'white' : r.is_enabled ? 'var(--text-2)' : 'var(--text-mute)',
                 fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap',
-                opacity: r.is_enabled ? 1 : 0.5,
+                opacity: r.is_enabled ? 1 : 0.6,
                 fontFamily: 'inherit',
               }}
             >
@@ -216,23 +238,54 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
           ))}
         </div>
 
-        {/* Score grid or locked notice */}
-        {!activeRound?.is_enabled ? (
-          <div className="bb-card" style={{ textAlign: 'center', padding: 50 }}>
-            <Icon name="lock" size={22} style={{ color: 'var(--text-3)', marginBottom: 14 }} />
-            <h3 style={{ margin: '0 0 6px' }}>This round is not enabled</h3>
-            <p style={{ margin: 0, color: 'var(--text-3)', fontSize: 13 }}>Contact your Super Admin to enable it.</p>
-          </div>
-        ) : loading ? (
-          <div className="bb-card"><Skeleton height={300} /></div>
-        ) : players.length === 0 ? (
-          <div className="bb-card" style={{ textAlign: 'center', padding: 50 }}>
-            <Icon name="players" size={28} style={{ color: 'var(--text-3)', marginBottom: 12 }} />
-            <h3 style={{ margin: '0 0 6px' }}>No players yet</h3>
-            <p style={{ margin: 0, color: 'var(--text-3)', fontSize: 13 }}>Add players from the event detail page.</p>
-          </div>
-        ) : (
+        {/* Score grid */}
+        {(() => {
+          const isReadOnly = !activeRound?.is_enabled
+          return (
           <>
+            {/* Search + sort toolbar */}
+            <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+              <div className="input-with-icon" style={{ flex: 1, minWidth: 180 }}>
+                <Icon name="search" size={15} />
+                <input
+                  className="input"
+                  type="text"
+                  placeholder="Search players…"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  style={{ paddingLeft: 34 }}
+                />
+              </div>
+              <Select
+                width={180}
+                value={sortBy}
+                onChange={v => setSortBy(v as typeof sortBy)}
+                options={[
+                  { value: 'default', label: 'Sort: Default order' },
+                  { value: 'score-desc', label: 'Score: High → Low' },
+                  { value: 'score-asc', label: 'Score: Low → High' },
+                  { value: 'name-asc', label: 'Name: A → Z' },
+                  { value: 'name-desc', label: 'Name: Z → A' },
+                ]}
+              />
+              {isReadOnly && (
+                <span className="badge" style={{ alignSelf: 'center', background: 'var(--surface-2)', color: 'var(--text-3)', gap: 5 }}>
+                  <Icon name="lock" size={11} /> View only
+                </span>
+              )}
+            </div>
+            {loading ? (
+              <div className="bb-card"><Skeleton height={300} /></div>
+            ) : players.length === 0 ? (
+              <div className="bb-card" style={{ textAlign: 'center', padding: 50 }}>
+                <Icon name="players" size={28} style={{ color: 'var(--text-3)', marginBottom: 12 }} />
+                <h3 style={{ margin: '0 0 6px' }}>{debouncedSearch ? 'No results' : 'No players yet'}</h3>
+                <p style={{ margin: 0, color: 'var(--text-3)', fontSize: 13 }}>
+                  {debouncedSearch ? 'Try a different search term.' : 'Add players from the event detail page.'}
+                </p>
+              </div>
+            ) : (
+              <>
             <div className="bb-card flush bb-table-scroll">
               <table className="bb-table" style={{ tableLayout: 'fixed', minWidth: 600 }}>
                 <colgroup>
@@ -243,7 +296,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                 </colgroup>
                 <thead>
                   <tr>
-                    <th>Rank</th>
+                    <th>{sortBy === 'score-desc' ? 'Rank' : '#'}</th>
                     <th>Player</th>
                     {criteria.map(c => (
                       <th key={c.id} style={{ textAlign: 'center' }}>
@@ -255,13 +308,15 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                   </tr>
                 </thead>
                 <tbody>
-                  {rankedPlayers.map((p, i) => (
+                  {displayedPlayers.map((p, i) => {
+                    const showMedal = sortBy === 'score-desc'
+                    return (
                     <tr key={p.id}>
                       <td>
                         <div style={{
                           width: 28, height: 28, borderRadius: 8, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 800, margin: '0 auto',
-                          background: i === 0 ? 'linear-gradient(135deg,#f5b945,#c98a1c)' : i === 1 ? 'linear-gradient(135deg,#c8c8c8,#999)' : i === 2 ? 'linear-gradient(135deg,#cd7f32,#8b5a1e)' : 'var(--surface-2)',
-                          color: i < 3 ? '#2d1518' : 'var(--text-3)',
+                          background: showMedal && i === 0 ? 'linear-gradient(135deg,#f5b945,#c98a1c)' : showMedal && i === 1 ? 'linear-gradient(135deg,#c8c8c8,#999)' : showMedal && i === 2 ? 'linear-gradient(135deg,#cd7f32,#8b5a1e)' : 'var(--surface-2)',
+                          color: showMedal && i < 3 ? '#2d1518' : 'var(--text-3)',
                         }}>
                           {i + 1}
                         </div>
@@ -323,16 +378,17 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                               />
                             ) : (
                               <div
-                                onClick={() => startEdit(p.id, c.id, score ?? null)}
+                                onClick={isReadOnly ? undefined : () => startEdit(p.id, c.id, score ?? null)}
                                 style={{
-                                  padding: '5px 10px', borderRadius: 8, cursor: 'pointer',
+                                  padding: '5px 10px', borderRadius: 8,
+                                  cursor: isReadOnly ? 'default' : 'pointer',
                                   background: score != null ? 'var(--surface-soft)' : 'transparent',
                                   fontSize: 14, fontWeight: score != null ? 600 : 400,
                                   color: score != null ? 'var(--text)' : 'var(--text-mute)',
                                   minWidth: 40, display: 'inline-block',
                                   transition: 'background 0.15s',
                                 }}
-                                title="Click to edit"
+                                title={isReadOnly ? undefined : 'Click to edit'}
                               >
                                 {score ?? '—'}
                               </div>
@@ -344,13 +400,17 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                         {p.total}
                       </td>
                     </tr>
-                  ))}
+                  )})}
+
                 </tbody>
               </table>
             </div>
             <Pagination page={page} pageSize={PAGE_SIZE} total={total} onChange={setPage} />
+              </>
+            )}
           </>
-        )}
+          )
+        })()}
       </div>
 
       {/* Right panel — live leaderboard */}

@@ -1,60 +1,73 @@
-'use client'
+"use client";
 
-import { useState } from 'react'
-import Link from 'next/link'
-import { useRouter, useSearchParams } from 'next/navigation'
-import { authClient } from '@/lib/auth/client'
-import { Icon } from '@/components/ui/icons'
-import type { SiteConfig } from '@/types'
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { authClient } from "@/lib/auth/client";
+import { Icon } from "@/components/ui/icons";
+import type { SiteConfig } from "@/types";
 
 interface Props {
-  siteConfig: SiteConfig | null
-  stats: { events: number; players: number; admins: number }
+  siteConfig: SiteConfig | null;
+  stats: { events: number; players: number; admins: number };
 }
 
 export function LoginClient({ siteConfig, stats }: Props) {
-  const router = useRouter()
-  const searchParams = useSearchParams()
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [showPwd, setShowPwd] = useState(false)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPwd, setShowPwd] = useState(false);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const isDisabled = searchParams.get('disabled') === '1'
+  const isDisabled = searchParams.get("disabled") === "1";
 
-  const siteName = siteConfig?.site_name ?? 'BLOCKBOARD'
-  const logoChar = siteConfig?.logo_char ?? 'B'
-  const logoUrl = siteConfig?.logo_url ?? null
-  const headline = siteConfig?.login_headline ?? 'Score every block.\nCrown every champion.'
-  const subtext = siteConfig?.login_subtext ?? "The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records."
+  const siteName = siteConfig?.site_name ?? "BLOCKBOARD";
+  const logoChar = siteConfig?.logo_char ?? "B";
+  const logoUrl = siteConfig?.logo_url ?? null;
+  const headline =
+    siteConfig?.login_headline ?? "Score every block.\nCrown every champion.";
+  const subtext =
+    siteConfig?.login_subtext ??
+    "The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records.";
 
   async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!email || !password) { setError('Please fill all fields.'); return }
-    setLoading(true)
-    setError('')
+    e.preventDefault();
+    if (!email || !password) {
+      setError("Please fill all fields.");
+      return;
+    }
+    setLoading(true);
+    setError("");
     try {
-      const res = await authClient.signIn.email({ email, password, callbackURL: '/dashboard' })
+      const res = await authClient.signIn.email({
+        email,
+        password,
+        callbackURL: "/dashboard",
+      });
       if (res.error) {
-        setError('Invalid email or password. Please try again.')
+        setError("Invalid email or password. Please try again.");
       } else {
-        await fetch('/api/auth-log', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'LOGIN' }),
-        }).catch(() => {})
-        router.push('/dashboard')
+        await fetch("/api/auth-log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "LOGIN" }),
+        }).catch(() => {});
+        router.push("/dashboard");
       }
     } catch {
-      setError('Invalid email or password. Please try again.')
+      setError("Invalid email or password. Please try again.");
     } finally {
-      setLoading(false)
+      setLoading(false);
     }
   }
 
   async function handleGoogle() {
-    await authClient.signIn.social({ provider: 'google', callbackURL: '/dashboard' })
+    await authClient.signIn.social({
+      provider: "google",
+      callbackURL: "/dashboard",
+    });
   }
 
   return (
@@ -75,7 +88,12 @@ export function LoginClient({ siteConfig, stats }: Props) {
                   <img
                     src={logoUrl}
                     alt={siteName}
-                    style={{ width: 28, height: 28, objectFit: 'contain', display: 'block' }}
+                    style={{
+                      width: 28,
+                      height: 28,
+                      objectFit: "contain",
+                      display: "block",
+                    }}
                   />
                 ) : (
                   logoChar
@@ -84,8 +102,11 @@ export function LoginClient({ siteConfig, stats }: Props) {
               <span className="login-logo-text">{siteName}</span>
             </div>
             <h2>
-              {headline.split('\n').map((line, i, arr) => (
-                <span key={i}>{line}{i < arr.length - 1 && <br />}</span>
+              {headline.split("\n").map((line, i, arr) => (
+                <span key={i}>
+                  {line}
+                  {i < arr.length - 1 && <br />}
+                </span>
               ))}
             </h2>
             <p>{subtext}</p>
@@ -113,19 +134,17 @@ export function LoginClient({ siteConfig, stats }: Props) {
               <h1>Welcome back</h1>
               <p className="mute">Sign in to manage your events.</p>
             </div>
-
             {isDisabled && (
               <div className="login-err">
-                <Icon name="warning" size={16} /> Your account has been disabled. Contact your Super Admin.
+                <Icon name="warning" size={16} /> Your account has been
+                disabled. Contact your Super Admin.
               </div>
             )}
-
             {error && !isDisabled && (
               <div className="login-err">
                 <Icon name="warning" size={16} /> {error}
               </div>
             )}
-
             <form onSubmit={handleSubmit} className="col" style={{ gap: 14 }}>
               <div className="field">
                 <label>Email address</label>
@@ -136,7 +155,7 @@ export function LoginClient({ siteConfig, stats }: Props) {
                     type="email"
                     placeholder="you@example.com"
                     value={email}
-                    onChange={e => setEmail(e.target.value)}
+                    onChange={(e) => setEmail(e.target.value)}
                     autoComplete="email"
                     required
                   />
@@ -144,9 +163,23 @@ export function LoginClient({ siteConfig, stats }: Props) {
               </div>
 
               <div className="field">
-                <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <div
+                  className="row"
+                  style={{
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 6,
+                  }}
+                >
                   <label style={{ margin: 0 }}>Password</label>
-                  <Link href="/forgot-password" style={{ fontSize: 12, color: 'var(--coral)', fontWeight: 600 }}>
+                  <Link
+                    href="/forgot-password"
+                    style={{
+                      fontSize: 12,
+                      color: "var(--coral)",
+                      fontWeight: 600,
+                    }}
+                  >
                     Forgot password?
                   </Link>
                 </div>
@@ -154,14 +187,18 @@ export function LoginClient({ siteConfig, stats }: Props) {
                   <Icon name="lock" size={16} />
                   <input
                     className="input"
-                    type={showPwd ? 'text' : 'password'}
+                    type={showPwd ? "text" : "password"}
                     value={password}
-                    onChange={e => setPassword(e.target.value)}
+                    onChange={(e) => setPassword(e.target.value)}
                     autoComplete="current-password"
                     required
                   />
-                  <span className="tail" onClick={() => setShowPwd(!showPwd)} role="button">
-                    <Icon name={showPwd ? 'eyeOff' : 'eye'} size={16} />
+                  <span
+                    className="tail"
+                    onClick={() => setShowPwd(!showPwd)}
+                    role="button"
+                  >
+                    <Icon name={showPwd ? "eyeOff" : "eye"} size={16} />
                   </span>
                 </div>
               </div>
@@ -169,30 +206,43 @@ export function LoginClient({ siteConfig, stats }: Props) {
               <button
                 type="submit"
                 className="btn primary"
-                style={{ padding: '13px 18px', marginTop: 6 }}
+                style={{ padding: "13px 18px", marginTop: 6 }}
                 disabled={loading}
               >
-                {loading ? 'Signing in…' : <><span>Sign In</span> <Icon name="arrowR" size={16} /></>}
+                {loading ? (
+                  "Signing in…"
+                ) : (
+                  <>
+                    <span>Sign In</span> <Icon name="arrowR" size={16} />
+                  </>
+                )}
               </button>
             </form>
 
-            <div className="login-divider"><span>or continue with</span></div>
+            {/* <>
+                <div className="login-divider">
+                  <span>or continue with</span>
+                </div>
 
-            <button
-              className="btn ghost"
-              style={{ width: '100%', padding: '12px 18px' }}
-              onClick={handleGoogle}
-              type="button"
-            >
-              <Icon name="google" size={16} /> Continue with Google
-            </button>
+                <button
+                  className="btn ghost"
+                  style={{ width: "100%", padding: "12px 18px" }}
+                  onClick={handleGoogle}
+                  type="button"
+                >
+                  <Icon name="google" size={16} /> Continue with Google
+                </button>
+              </> */}
 
             <p className="login-footer">
-              Having trouble?{' '}
-              <Link href="/forgot-password" style={{ color: 'var(--coral)', fontWeight: 600 }}>
+              Having trouble?{" "}
+              <Link
+                href="/forgot-password"
+                style={{ color: "var(--coral)", fontWeight: 600 }}
+              >
                 Reset your password
-              </Link>
-              {' '}or contact your Super Admin.
+              </Link>{" "}
+              or contact your Super Admin.
             </p>
           </div>
         </div>
@@ -243,5 +293,5 @@ export function LoginClient({ siteConfig, stats }: Props) {
         }
       `}</style>
     </div>
-  )
+  );
 }

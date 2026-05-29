@@ -34,19 +34,37 @@ export async function GET(request: NextRequest) {
     const from = (page - 1) * pageSize
     const to = from + pageSize - 1
 
-    let query = supabase
-      .from('players')
-      .select('id, field_values, added_by, event_id, created_at', { count: 'exact' })
-      .order('created_at', { ascending: false })
-      .range(from, to)
+    let rows: Array<{ id: string; field_values: Record<string, string | number>; added_by: string; event_id: string; created_at: string }>
+    let count: number
 
-    if (eventId) query = query.eq('event_id', eventId)
-    if (search) query = query.filter('field_values', 'ilike', `%${search}%`)
+    if (search && eventId) {
+      // JSONB cast ilike is unsupported in PostgREST; fetch all for event and filter in memory
+      const baseQuery = supabase
+        .from('players')
+        .select('id, field_values, added_by, event_id, created_at')
+        .eq('event_id', eventId)
+        .order('created_at', { ascending: false })
+      const { data: allData, error } = await baseQuery
+      if (error) throw new Error(error.message)
+      const searchLower = search.toLowerCase()
+      const filtered = (allData ?? []).filter(p =>
+        JSON.stringify(p.field_values).toLowerCase().includes(searchLower)
+      )
+      count = filtered.length
+      rows = filtered.slice(from, to + 1) as typeof rows
+    } else {
+      let query = supabase
+        .from('players')
+        .select('id, field_values, added_by, event_id, created_at', { count: 'exact' })
+        .order('created_at', { ascending: false })
+        .range(from, to)
+      if (eventId) query = query.eq('event_id', eventId)
+      const { data, count: c, error } = await query
+      if (error) throw new Error(error.message)
+      rows = (data ?? []) as typeof rows
+      count = c ?? 0
+    }
 
-    const { data, count, error } = await query
-    if (error) throw new Error(error.message)
-
-    const rows = data ?? []
     const eventIds = [...new Set(rows.map(p => p.event_id))]
     const adderIds = [...new Set(rows.map(p => p.added_by))]
 
@@ -70,7 +88,7 @@ export async function GET(request: NextRequest) {
     }))
 
     if (!includeStats) {
-      return NextResponse.json({ players, total: count ?? 0 })
+      return NextResponse.json({ players, total: count })
     }
 
     const [{ count: statsTotal }, { data: allPlayers }] = await Promise.all([
