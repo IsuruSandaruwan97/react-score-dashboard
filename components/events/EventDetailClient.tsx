@@ -31,7 +31,7 @@ interface EventData {
 }
 interface Admin { id: string; role: string; name: string }
 interface PlayerRow { id: string; field_values: Record<string, string | number>; added_by: string; adder_name?: string; created_at: string }
-interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; order_index: number }
+interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; show_in_table: boolean; order_index: number }
 
 const PAGE_SIZE = 20
 
@@ -606,28 +606,28 @@ export function EventDetailClient({
                   <thead>
                     <tr>
                       <th style={{ width: 40 }}>#</th>
-                      {fieldDefs.slice(0, 4).map(f => <th key={f.id}>{f.field_name}</th>)}
+                      {fieldDefs.filter(f => f.show_in_table).map(f => <th key={f.id}>{f.field_name}</th>)}
                       <th>Added By</th>
                       <th>Added On</th>
                       <th style={{ width: 80 }}></th>
                     </tr>
                   </thead>
                   {playersLoading ? (
-                    <TableSkeleton rows={6} cols={7} />
+                    <TableSkeleton rows={6} cols={fieldDefs.filter(f => f.show_in_table).length + 4} />
                   ) : (
                     <tbody>
                       {players.length === 0 ? (
                         <tr>
-                          <td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
+                          <td colSpan={fieldDefs.filter(f => f.show_in_table).length + 4} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
                             {playerSearch ? 'No players match your search.' : 'No players yet. Add the first one!'}
                           </td>
                         </tr>
                       ) : players.map((p, i) => (
                         <tr key={p.id}>
                           <td className="muted mono">{String((playerPage - 1) * PAGE_SIZE + i + 1).padStart(2, '0')}</td>
-                          {fieldDefs.slice(0, 4).map(f => (
+                          {fieldDefs.filter(f => f.show_in_table).map(f => (
                             <td key={f.id} style={{ fontSize: 13 }}>
-                              {f.field_name === 'IGN'
+                              {f.is_primary
                                 ? <span className="mono" style={{ color: 'var(--coral)' }}>{String(p.field_values[f.field_name] ?? '—')}</span>
                                 : String(p.field_values[f.field_name] ?? '—')
                               }

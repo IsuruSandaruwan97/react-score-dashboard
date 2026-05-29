@@ -138,7 +138,10 @@ export async function POST(request: NextRequest) {
       const f = fields[i]
       const { error: fErr } = await supabase.from('player_field_definitions').insert({
         event_id: event.id, field_name: f.fieldName,
-        field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, order_index: i,
+        field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false,
+        show_in_table: f.showInTable ?? true,
+        is_sort_default: f.isSortDefault ?? false, sort_default_direction: f.sortDirection ?? 'asc',
+        order_index: i,
       })
       if (fErr) throw new Error('Failed to create field definition')
     }

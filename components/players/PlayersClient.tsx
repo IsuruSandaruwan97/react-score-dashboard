@@ -31,10 +31,10 @@ interface PlayerRow {
   event_name?: string
   created_at: string
 }
-interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; order_index: number }
+interface FieldDef { id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; show_in_table: boolean; order_index: number }
 
 const PAGE_SIZE = 20
-type SortKey = 'fullName' | 'email' | 'ign' | 'addedBy' | 'addedOn'
+type SortKey = string
 
 export function PlayersClient({ admin, events }: { admin: Admin; events: EventOption[] }) {
   const { toast } = useToast()
@@ -52,6 +52,8 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
 
   const [statsTotal, setStatsTotal] = useState(0)
   const [perEventCounts, setPerEventCounts] = useState<Record<string, number>>({})
+
+  const [tableFieldDefs, setTableFieldDefs] = useState<FieldDef[]>([])
 
   const [editPlayer, setEditPlayer] = useState<PlayerRow | null>(null)
   const [editFieldDefs, setEditFieldDefs] = useState<FieldDef[]>([])
@@ -80,33 +82,27 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
     return ev.name.toLowerCase().includes(q) || (ev.description ?? '').toLowerCase().includes(q)
   })
 
-  function fieldValue(p: PlayerRow, names: string[]) {
-    for (const name of names) {
-      const value = p.field_values[name]
-      if (value !== undefined && value !== null && String(value).trim()) return String(value)
-    }
-    return ''
-  }
+  useEffect(() => {
+    if (!selectedEventId) { setTableFieldDefs([]); return }
+    fetch(`/api/events/${selectedEventId}/player-fields`, { cache: 'no-store' })
+      .then(r => r.json())
+      .then(json => setTableFieldDefs((json.fields ?? []) as FieldDef[]))
+      .catch(() => setTableFieldDefs([]))
+  }, [selectedEventId])
 
-  function playerName(p: PlayerRow) {
-    return fieldValue(p, ['Full Name', 'full_name', 'fullName', 'Name', 'name']) || 'Unknown Player'
-  }
+  const visibleFields = tableFieldDefs.filter(f => f.show_in_table)
+  const primaryFieldName = tableFieldDefs.find(f => f.is_primary)?.field_name ?? visibleFields[0]?.field_name ?? null
 
-  function playerEmail(p: PlayerRow) {
-    return fieldValue(p, ['Email', 'email', 'Email Address', 'email_address']) || '-'
-  }
-
-  function playerIgn(p: PlayerRow) {
-    return fieldValue(p, ['IGN', 'ign', 'Minecraft IGN', 'minecraft_ign']) || '-'
+  function playerLabel(p: PlayerRow) {
+    if (!primaryFieldName) return 'Unknown Player'
+    return String(p.field_values[primaryFieldName] ?? '') || 'Unknown Player'
   }
 
   const displayedPlayers = useMemo(() => {
     const valueFor = (p: PlayerRow) => {
-      if (sortKey === 'fullName') return playerName(p).toLowerCase()
-      if (sortKey === 'email') return playerEmail(p).toLowerCase()
-      if (sortKey === 'ign') return playerIgn(p).toLowerCase()
       if (sortKey === 'addedBy') return (p.adder_name ?? '').toLowerCase()
-      return p.created_at
+      if (sortKey === 'addedOn') return p.created_at
+      return String(p.field_values[sortKey] ?? '').toLowerCase()
     }
     return [...players].sort((a, b) => {
       const av = valueFor(a)
@@ -114,7 +110,8 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       const result = av > bv ? 1 : av < bv ? -1 : 0
       return sortDir === 'asc' ? result : -result
     })
-  }, [players, sortDir, sortKey])
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [players, sortDir, sortKey, primaryFieldName])
 
   function sortBy(key: SortKey) {
     if (sortKey === key) setSortDir(dir => dir === 'asc' ? 'desc' : 'asc')
@@ -408,37 +405,46 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
                 <thead>
                   <tr>
                     <th style={{ width: 40 }}>#</th>
-                    <SortTh label="Full Name" k="fullName" />
-                    <SortTh label="Email" k="email" className="hide-mobile" />
-                    <SortTh label="IGN" k="ign" />
+                    {visibleFields.map(f => (
+                      <SortTh key={f.id} label={f.field_name} k={f.field_name} />
+                    ))}
                     <SortTh label="Added By" k="addedBy" className="hide-mobile" />
                     <SortTh label="Added On" k="addedOn" className="hide-mobile" />
                     <th style={{ width: 80 }}></th>
                   </tr>
                 </thead>
                 {loading ? (
-                  <TableSkeleton rows={8} cols={7} />
+                  <TableSkeleton rows={8} cols={visibleFields.length + 4} />
                 ) : (
                   <tbody>
                     {displayedPlayers.length === 0 ? (
                       <tr>
-                        <td colSpan={7} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
+                        <td colSpan={visibleFields.length + 4} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
                           {search ? 'No players match your search.' : 'No players registered to this event yet.'}
                         </td>
                       </tr>
                     ) : displayedPlayers.map((p, i) => (
                       <tr key={p.id}>
                         <td className="muted mono">{String((page - 1) * PAGE_SIZE + i + 1).padStart(2, '0')}</td>
-                        <td>
-                          <div className="row" style={{ gap: 10 }}>
-                            <div className={`avatar ${getAvatarColor(playerName(p))}`} style={{ width: 28, height: 28, fontSize: 11 }}>
-                              {getInitials(playerName(p))}
-                            </div>
-                            <span>{playerName(p)}</span>
-                          </div>
-                        </td>
-                        <td className="muted hide-mobile">{playerEmail(p)}</td>
-                        <td><span className="mono" style={{ color: 'var(--coral)' }}>{playerIgn(p)}</span></td>
+                        {visibleFields.map((f, fi) => {
+                          const value = String(p.field_values[f.field_name] ?? '—')
+                          return (
+                            <td key={f.id} style={{ fontSize: 13 }}>
+                              {fi === 0 ? (
+                                <div className="row" style={{ gap: 10 }}>
+                                  <div className={`avatar ${getAvatarColor(playerLabel(p))}`} style={{ width: 28, height: 28, fontSize: 11 }}>
+                                    {getInitials(playerLabel(p))}
+                                  </div>
+                                  <span>{value}</span>
+                                </div>
+                              ) : f.is_primary ? (
+                                <span className="mono" style={{ color: 'var(--coral)' }}>{value}</span>
+                              ) : (
+                                value
+                              )}
+                            </td>
+                          )
+                        })}
                         <td className="muted hide-mobile">{p.adder_name}</td>
                         <td className="muted hide-mobile">{format(new Date(p.created_at), 'MMM d, yyyy')}</td>
                         <td>

@@ -23,13 +23,19 @@ export default async function ScoreEntryPage({ params }: Props) {
       .eq('id', id)
       .single(),
     supabase.from('site_config').select('cursor_tracking_enabled').limit(1).single(),
-    supabase.from('player_field_definitions').select('field_name, is_primary').eq('event_id', id).order('order_index'),
+    supabase.from('player_field_definitions').select('field_name, is_primary, show_in_table, is_sort_default, sort_default_direction').eq('event_id', id).order('order_index'),
     supabase.from('event_judges').select('id, name, order_index').eq('event_id', id).order('order_index'),
   ])
 
   if (!event) notFound()
 
-  const primaryField = (fieldDefs ?? []).find(f => f.is_primary)?.field_name ?? null
+  const allFields = (fieldDefs ?? []) as { field_name: string; is_primary: boolean; show_in_table: boolean; is_sort_default: boolean; sort_default_direction: string }[]
+  const primaryField = allFields.find(f => f.is_primary)?.field_name ?? null
+  const visibleFields = allFields.filter(f => f.show_in_table).map(f => ({ field_name: f.field_name, is_primary: f.is_primary }))
+  const sortDefaultField = allFields.find(f => f.is_sort_default)
+  const defaultSort = sortDefaultField
+    ? { fieldName: sortDefaultField.field_name, direction: (sortDefaultField.sort_default_direction as 'asc' | 'desc') ?? 'asc' }
+    : null
 
   return (
     <ScoreEntryClient
@@ -37,6 +43,8 @@ export default async function ScoreEntryPage({ params }: Props) {
       admin={admin}
       cursorTrackingEnabled={siteConfig?.cursor_tracking_enabled ?? false}
       primaryField={primaryField}
+      visibleFields={visibleFields}
+      defaultSort={defaultSort}
       judges={(judges ?? []) as { id: string; name: string }[]}
     />
   )

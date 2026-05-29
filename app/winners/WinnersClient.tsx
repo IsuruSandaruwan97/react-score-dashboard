@@ -5,7 +5,7 @@ import type { CSSProperties } from 'react'
 import { Icon } from '@/components/ui/icons'
 import styles from './WinnersClient.module.css'
 
-type WinnerTheme = 'default' | 'vesak' | 'awurudu' | 'christmas'
+export type WinnerTheme = 'default' | 'vesak' | 'awurudu' | 'christmas'
 type ConfettiShape = 'square' | 'petal' | 'diamond' | 'circle'
 
 interface ThemeConfig {
@@ -30,7 +30,7 @@ interface Winner extends Player {
 
 type CustomStyle = CSSProperties & Record<`--${string}`, string | number>
 
-const WINNER_THEMES: Record<WinnerTheme, ThemeConfig> = {
+export const WINNER_THEMES: Record<WinnerTheme, ThemeConfig> = {
   default: {
     label: 'Default',
     title: 'Vesak Minecraft Event 2025',
@@ -279,7 +279,7 @@ function RestRow({ player, rank, show, gradientIndex, delay }: { player: Winner;
   )
 }
 
-function WinnersDecor({ theme }: { theme: WinnerTheme }) {
+export function WinnersDecor({ theme }: { theme: WinnerTheme }) {
   return (
     <div className={styles.decor} aria-hidden="true">
       {theme === 'default' && <DefaultDecor />}

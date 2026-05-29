@@ -13,6 +13,7 @@ interface FieldDef {
   field_type: string
   is_required: boolean
   is_primary: boolean
+  show_in_table: boolean
   order_index: number
 }
 
@@ -35,7 +36,7 @@ export default async function EventDetailPage({ params }: Props) {
       .single(),
     supabase
       .from('player_field_definitions')
-      .select('id, field_name, field_type, is_required, is_primary, order_index')
+      .select('id, field_name, field_type, is_required, is_primary, show_in_table, order_index')
       .eq('event_id', id)
       .order('order_index', { ascending: true }),
     supabase

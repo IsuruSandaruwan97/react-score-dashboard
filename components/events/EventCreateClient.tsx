@@ -10,16 +10,16 @@ interface Admin { id: string; role: string; name: string }
 
 interface Criterion { id?: string; name: string; maxScore: string }
 interface RoundConfig { id?: string; name: string; criteria: Criterion[] }
-interface FieldDef { id?: string; fieldName: string; fieldType: 'text' | 'email' | 'number' | 'url'; isRequired: boolean; isPrimary: boolean }
+interface FieldDef { id?: string; fieldName: string; fieldType: 'text' | 'email' | 'number' | 'url'; isRequired: boolean; isPrimary: boolean; showInTable: boolean; isSortDefault: boolean; sortDirection: 'asc' | 'desc' }
 interface JudgeDef { id?: string; name: string }
 
 const BANNER_COLORS = ['#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#2980b9', '#8e44ad', '#2c3e50', '#1abc9c']
 const FIELD_TYPES = ['text', 'email', 'number', 'url'] as const
 
 const DEFAULT_FIELDS: FieldDef[] = [
-  { fieldName: 'Full Name', fieldType: 'text', isRequired: true, isPrimary: false },
-  { fieldName: 'Email', fieldType: 'email', isRequired: true, isPrimary: false },
-  { fieldName: 'IGN', fieldType: 'text', isRequired: true, isPrimary: true },
+  { fieldName: 'Full Name', fieldType: 'text', isRequired: true, isPrimary: false, showInTable: true, isSortDefault: false, sortDirection: 'asc' },
+  { fieldName: 'Email', fieldType: 'email', isRequired: true, isPrimary: false, showInTable: true, isSortDefault: false, sortDirection: 'asc' },
+  { fieldName: 'IGN', fieldType: 'text', isRequired: true, isPrimary: true, showInTable: true, isSortDefault: false, sortDirection: 'asc' },
 ]
 
 interface InitialEvent {
@@ -35,7 +35,7 @@ interface InitialEvent {
     order_index: number
     scoring_criteria: Array<{ id: string; name: string; max_score: number | null; order_index: number }>
   }>
-  field_defs: Array<{ id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; order_index: number }>
+  field_defs: Array<{ id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; show_in_table: boolean; is_sort_default: boolean; sort_default_direction: string; order_index: number }>
   judges: Array<{ id: string; name: string; order_index: number }>
 }
 
@@ -82,7 +82,7 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
     initialEvent?.field_defs && initialEvent.field_defs.length > 0
       ? initialEvent.field_defs
           .sort((a, b) => a.order_index - b.order_index)
-          .map(f => ({ id: f.id, fieldName: f.field_name, fieldType: f.field_type as 'text' | 'email' | 'number' | 'url', isRequired: f.is_required, isPrimary: f.is_primary }))
+          .map(f => ({ id: f.id, fieldName: f.field_name, fieldType: f.field_type as 'text' | 'email' | 'number' | 'url', isRequired: f.is_required, isPrimary: f.is_primary, showInTable: f.show_in_table ?? true, isSortDefault: f.is_sort_default ?? false, sortDirection: (f.sort_default_direction as 'asc' | 'desc') ?? 'asc' }))
       : [...DEFAULT_FIELDS]
   )
 
@@ -153,11 +153,15 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
   }
 
   function addField() {
-    setFields(prev => [...prev, { fieldName: '', fieldType: 'text', isRequired: false, isPrimary: false }])
+    setFields(prev => [...prev, { fieldName: '', fieldType: 'text', isRequired: false, isPrimary: false, showInTable: true, isSortDefault: false, sortDirection: 'asc' }])
   }
 
   function setPrimaryField(i: number) {
     setFields(prev => prev.map((f, idx) => ({ ...f, isPrimary: idx === i })))
+  }
+
+  function setSortDefaultField(i: number) {
+    setFields(prev => prev.map((f, idx) => ({ ...f, isSortDefault: idx === i ? !f.isSortDefault : false })))
   }
 
   function removeField(i: number) {
@@ -419,7 +423,9 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
               <span style={{ flex: 2 }}>Field Name</span>
               <span style={{ flex: 1 }}>Type</span>
               <span style={{ width: 70, textAlign: 'center' }}>Required</span>
+              <span style={{ width: 70, textAlign: 'center' }} title="Show this field as a column in all player tables">Table</span>
               <span style={{ width: 70, textAlign: 'center' }} title="The primary field is used as the player's display name in tables and logs">Primary ★</span>
+              <span style={{ width: 90, textAlign: 'center' }} title="Default sort order for the player list in the score board">Sort ↕</span>
               <span style={{ width: 36 }}></span>
             </div>
             {fields.map((field, i) => (
@@ -447,6 +453,13 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
                   />
                 </div>
                 <div style={{ width: 70, display: 'flex', justifyContent: 'center' }}>
+                  <input
+                    type="checkbox"
+                    checked={field.showInTable}
+                    onChange={e => updateField(i, 'showInTable', e.target.checked)}
+                  />
+                </div>
+                <div style={{ width: 70, display: 'flex', justifyContent: 'center' }}>
                   <button
                     type="button"
                     title={field.isPrimary ? 'Primary display field' : 'Set as primary display field'}
@@ -460,6 +473,36 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
                   >
                     ★
                   </button>
+                </div>
+                <div style={{ width: 90, display: 'flex', justifyContent: 'center', gap: 2 }}>
+                  <button
+                    type="button"
+                    title={field.isSortDefault ? 'Remove default sort' : 'Set as default sort field'}
+                    onClick={() => setSortDefaultField(i)}
+                    style={{
+                      background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                      fontSize: 16, lineHeight: 1,
+                      color: field.isSortDefault ? 'var(--sky, #7ab8e6)' : 'var(--text-mute)',
+                      transition: 'color 0.15s',
+                    }}
+                  >
+                    ↕
+                  </button>
+                  {field.isSortDefault && (
+                    <button
+                      type="button"
+                      title={`Sort direction: click to switch to ${field.sortDirection === 'asc' ? 'descending' : 'ascending'}`}
+                      onClick={() => updateField(i, 'sortDirection', field.sortDirection === 'asc' ? 'desc' : 'asc')}
+                      style={{
+                        background: 'none', border: 'none', cursor: 'pointer', padding: 4,
+                        fontSize: 14, lineHeight: 1,
+                        color: 'var(--sky, #7ab8e6)',
+                        transition: 'color 0.15s',
+                      }}
+                    >
+                      {field.sortDirection === 'asc' ? '↑' : '↓'}
+                    </button>
+                  )}
                 </div>
                 {i >= 3 ? (
                   <button className="btn danger sm" type="button" onClick={() => removeField(i)} style={{ width: 36, padding: 0 }}>
@@ -561,14 +604,16 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
               <button className="btn ghost xs" onClick={() => setStep(3)}>Edit &rarr;</button>
             </div>
             <table className="bb-table">
-              <thead><tr><th>Field Name</th><th>Type</th><th>Required</th><th>Primary</th></tr></thead>
+              <thead><tr><th>Field Name</th><th>Type</th><th>Required</th><th>Table</th><th>Primary</th><th>Default Sort</th></tr></thead>
               <tbody>
                 {fields.map((f, i) => (
                   <tr key={i}>
                     <td>{f.fieldName}</td>
                     <td>{f.fieldType}</td>
                     <td>{f.isRequired ? '✓' : '—'}</td>
+                    <td>{f.showInTable ? '✓' : '—'}</td>
                     <td style={{ color: 'var(--gold, #f5b945)' }}>{f.isPrimary ? '★' : '—'}</td>
+                    <td style={{ color: 'var(--sky, #7ab8e6)' }}>{f.isSortDefault ? `↕ ${f.sortDirection === 'asc' ? 'A → Z' : 'Z → A'}` : '—'}</td>
                   </tr>
                 ))}
               </tbody>

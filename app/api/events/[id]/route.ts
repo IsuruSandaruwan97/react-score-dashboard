@@ -70,12 +70,15 @@ export async function PUT(
       const f = fields[i]
       if (f.id) {
         await supabase.from('player_field_definitions')
-          .update({ field_name: f.fieldName, field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, order_index: i })
+          .update({ field_name: f.fieldName, field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, show_in_table: f.showInTable ?? true, is_sort_default: f.isSortDefault ?? false, sort_default_direction: f.sortDirection ?? 'asc', order_index: i })
           .eq('id', f.id)
       } else {
         await supabase.from('player_field_definitions').insert({
           event_id: eventId, field_name: f.fieldName,
-          field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, order_index: i,
+          field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false,
+          show_in_table: f.showInTable ?? true,
+          is_sort_default: f.isSortDefault ?? false, sort_default_direction: f.sortDirection ?? 'asc',
+          order_index: i,
         })
       }
     }

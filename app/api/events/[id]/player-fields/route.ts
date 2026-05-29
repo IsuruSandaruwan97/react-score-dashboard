@@ -28,7 +28,7 @@ export async function GET(
 
     const { data: fields, error } = await supabase
       .from('player_field_definitions')
-      .select('id, field_name, field_type, is_required, is_primary, order_index')
+      .select('id, field_name, field_type, is_required, is_primary, show_in_table, order_index')
       .eq('event_id', eventId)
       .order('order_index', { ascending: true })
 
