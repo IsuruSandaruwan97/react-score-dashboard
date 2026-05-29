@@ -100,7 +100,7 @@ export async function POST(request: NextRequest) {
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount } = await request.json()
+    const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount, judges } = await request.json()
 
     const { data: event, error: evErr } = await supabase
       .from('events')
@@ -141,6 +141,16 @@ export async function POST(request: NextRequest) {
         field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, order_index: i,
       })
       if (fErr) throw new Error('Failed to create field definition')
+    }
+
+    if (judges && judges.length > 0) {
+      await supabase.from('event_judges').insert(
+        (judges as { name: string }[]).map((j, i) => ({
+          event_id: event.id,
+          name: j.name,
+          order_index: i,
+        }))
+      )
     }
 
     await logAction({ supabase, admin, action: 'CREATE', targetType: 'event', targetId: event.id, details: `Created event: ${name}`, ipAddress: getIpFromRequest(request) })

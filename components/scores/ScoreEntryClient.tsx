@@ -17,10 +17,11 @@ interface Round { id: string; name: string; order_index: number; is_enabled: boo
 interface EventData { id: string; name: string; banner_color: string; is_enabled: boolean; rounds: Round[]; rounds_connected: boolean; connected_rounds_advance_count: number | null }
 interface AdminInfo { id: string; role: string; name: string }
 interface PlayerRow { id: string; field_values: Record<string, string | number>; created_at: string }
+interface Judge { id: string; name: string }
 
 const PAGE_SIZE = 15
 
-export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryField }: { event: EventData; admin: AdminInfo; cursorTrackingEnabled: boolean; primaryField: string | null }) {
+export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryField, judges }: { event: EventData; admin: AdminInfo; cursorTrackingEnabled: boolean; primaryField: string | null; judges: Judge[] }) {
   const { toast } = useToast()
   const rounds = event.rounds.sort((a, b) => a.order_index - b.order_index)
   const firstEnabledRound = rounds.find(r => r.is_enabled)
@@ -43,12 +44,23 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
+  // Judge scoring modal
+  const [judgeModal, setJudgeModal] = useState<{ playerId: string; criterionId: string; playerLabel: string; criterionName: string; maxScore: number | null } | null>(null)
+  const [judgeInputs, setJudgeInputs] = useState<Record<string, string>>({})
+  const [judgeScoresLoading, setJudgeScoresLoading] = useState(false)
+  const [judgeSaving, setJudgeSaving] = useState(false)
+
   const activeRound = rounds.find(r => r.id === activeRoundId)
   const criteria = activeRound?.scoring_criteria.sort((a, b) => a.order_index - b.order_index) ?? []
 
-  const { scores, updateScore, flashingCells, isConnected } = useRealtimeScores({
+  // Stable ref so onScoreUpdate never causes channel reconnects
+  const fetchLeaderboardRef = useRef<() => void>(() => {})
+  const onRemoteScoreUpdate = useCallback(() => { fetchLeaderboardRef.current() }, [])
+
+  const { scores, updateScore, broadcastUpdate, flashingCells, isConnected } = useRealtimeScores({
     eventId: event.id,
     roundId: activeRoundId,
+    onScoreUpdate: onRemoteScoreUpdate,
   })
 
   const { lockedCells, setEditing, clearEditing, remoteCursors, updateCursor, clearCursor } = usePresence({
@@ -142,7 +154,44 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
     setLeaderboard(json.leaderboard ?? [])
   }, [event.id])
 
+  // Keep the ref current so onRemoteScoreUpdate always calls the latest version
+  fetchLeaderboardRef.current = fetchLeaderboard
+
   useEffect(() => { fetchLeaderboard() }, [fetchLeaderboard])
+
+  // Previous round totals per round (connected rounds only)
+  // { roundId: { playerId: totalScore } }
+  const [prevTotals, setPrevTotals] = useState<Record<string, Record<string, number>>>({})
+
+  const fetchPrevTotals = useCallback(async () => {
+    const currentRound = rounds.find(r => r.id === activeRoundId)
+    const isNonFirst = event.rounds_connected && (currentRound?.order_index ?? 0) > 0
+    if (!isNonFirst) { setPrevTotals({}); return }
+
+    const prevRounds = rounds.filter(r => r.order_index < (currentRound?.order_index ?? 0))
+    if (prevRounds.length === 0) { setPrevTotals({}); return }
+
+    try {
+      const results = await Promise.all(
+        prevRounds.map(r => fetch(`/api/scores?roundId=${r.id}`, { cache: 'no-store' }).then(res => res.json()))
+      )
+      const byRound: Record<string, Record<string, number>> = {}
+      for (let i = 0; i < prevRounds.length; i++) {
+        const roundId = prevRounds[i].id
+        const perPlayer: Record<string, number> = {}
+        for (const [key, score] of Object.entries(results[i].scores ?? {})) {
+          const playerId = key.split(':')[0]
+          perPlayer[playerId] = (perPlayer[playerId] ?? 0) + (score as number)
+        }
+        byRound[roundId] = perPlayer
+      }
+      setPrevTotals(byRound)
+    } catch {
+      setPrevTotals({})
+    }
+  }, [activeRoundId, event.rounds_connected, rounds])
+
+  useEffect(() => { fetchPrevTotals() }, [fetchPrevTotals])
 
   function startEdit(playerId: string, criterionId: string, currentScore: number | null) {
     const cellKey = `${playerId}:${criterionId}`
@@ -155,7 +204,8 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
 
   async function commitEdit(playerId: string, criterionId: string) {
     const num = parseInt(inputValue)
-    const score = isNaN(num) ? null : Math.max(0, num)
+    const maxScore = criteria.find(c => c.id === criterionId)?.max_score ?? null
+    const score = isNaN(num) ? null : Math.max(0, maxScore !== null ? Math.min(maxScore, num) : num)
 
     setEditingCell(null)
     clearEditing()
@@ -191,6 +241,75 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
   function handleKeyDown(e: React.KeyboardEvent, playerId: string, criterionId: string) {
     if (e.key === 'Enter') commitEdit(playerId, criterionId)
     if (e.key === 'Escape') { setEditingCell(null); clearEditing() }
+  }
+
+  async function openJudgeModal(playerId: string, criterion: Criterion, playerLabel: string) {
+    const cellKey = `${playerId}:${criterion.id}`
+    if (lockedCells[cellKey]) return
+    setJudgeModal({ playerId, criterionId: criterion.id, playerLabel, criterionName: criterion.name, maxScore: criterion.max_score })
+    setEditing(playerId, criterion.id)
+    setJudgeScoresLoading(true)
+    setJudgeInputs({})
+    try {
+      const res = await fetch(`/api/judge-scores?playerId=${playerId}&criterionId=${criterion.id}`, { cache: 'no-store' })
+      const json = await res.json()
+      const map: Record<string, string> = {}
+      for (const js of (json.judgeScores ?? []) as { judge_id: string; score: number | null }[]) {
+        map[js.judge_id] = js.score !== null ? String(js.score) : ''
+      }
+      setJudgeInputs(map)
+    } catch { /* ignore, user can re-enter */ } finally {
+      setJudgeScoresLoading(false)
+    }
+  }
+
+  function closeJudgeModal() {
+    setJudgeModal(null)
+    setJudgeInputs({})
+    clearEditing()
+  }
+
+  async function saveJudgeScores() {
+    if (!judgeModal) return
+    setJudgeSaving(true)
+    try {
+      const payload = judges.map(j => ({
+        judgeId: j.id,
+        score: judgeInputs[j.id] !== undefined && judgeInputs[j.id] !== ''
+          ? Math.max(0, parseInt(judgeInputs[j.id]))
+          : null,
+      }))
+      const res = await fetch('/api/judge-scores', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ playerId: judgeModal.playerId, criterionId: judgeModal.criterionId, judgeScores: payload }),
+      })
+      const json = await res.json()
+      if (!res.ok) throw new Error(json.error ?? 'Failed to save scores')
+
+      // Update local state and broadcast to other admins immediately
+      broadcastUpdate(judgeModal.playerId, judgeModal.criterionId, json.aggregateScore ?? 0)
+
+      const player = players.find(p => p.id === judgeModal.playerId)
+      const playerLabel = player ? resolvePlayerLabel(player.field_values, primaryField) : judgeModal.playerId
+      await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'UPDATE',
+          targetType: 'score',
+          details: `Updated judge scores for player ${playerLabel}, criterion ${judgeModal.criterionName}`,
+        }),
+      })
+
+      setSavingState('saving')
+      saveTimer.current = setTimeout(() => { setSavingState('saved'); fetchLeaderboard() }, 800)
+      closeJudgeModal()
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Failed to save judge scores', 'error')
+    } finally {
+      setJudgeSaving(false)
+    }
   }
 
   // Track cursor across the entire window; broadcast raw viewport coords so
@@ -269,6 +388,11 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
           {event.rounds_connected && (
             <span className="badge" style={{ background: 'rgba(122,184,230,0.15)', color: 'var(--sky)', gap: 5, flexShrink: 0 }}>
               <Icon name="target" size={11} /> Connected · Top {event.connected_rounds_advance_count} advance
+            </span>
+          )}
+          {judges.length > 0 && (
+            <span className="badge" style={{ background: 'rgba(189,125,240,0.15)', color: 'var(--purple, #bd7df0)', gap: 5, flexShrink: 0 }}>
+              <Icon name="players" size={11} /> {judges.length} Judge{judges.length !== 1 ? 's' : ''}
             </span>
           )}
           <span className={`badge ${savingState === 'saved' ? 'active' : 'gold'}`}>
@@ -357,16 +481,34 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
               <>
             <div className="bb-card flush bb-table-scroll">
               <table className="bb-table" style={{ tableLayout: 'fixed', minWidth: 600 }}>
+                {(() => {
+                  const prevRounds = isNotFirstRound
+                    ? rounds.filter(r => r.order_index < (activeRound?.order_index ?? 0))
+                    : []
+                  return (
                 <colgroup>
                   <col style={{ width: 60 }} />
                   <col style={{ width: 160 }} />
+                  {prevRounds.map(r => <col key={r.id} style={{ width: 90 }} />)}
                   {criteria.map(c => <col key={c.id} />)}
                   <col style={{ width: 80 }} />
                 </colgroup>
+                  )
+                })()}
                 <thead>
+                  {(() => {
+                    const prevRounds = isNotFirstRound
+                      ? rounds.filter(r => r.order_index < (activeRound?.order_index ?? 0))
+                      : []
+                    return (
                   <tr>
                     <th>{sortBy === 'score-desc' ? 'Rank' : '#'}</th>
                     <th>Player</th>
+                    {prevRounds.map(r => (
+                      <th key={r.id} style={{ textAlign: 'center', color: 'var(--sky)', fontSize: 11, whiteSpace: 'nowrap' }}>
+                        {r.name}
+                      </th>
+                    ))}
                     {criteria.map(c => (
                       <th key={c.id} style={{ textAlign: 'center' }}>
                         {c.name}<br />
@@ -375,9 +517,14 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                     ))}
                     <th style={{ textAlign: 'center', color: 'var(--coral)' }}>Total</th>
                   </tr>
+                    )
+                  })()}
                 </thead>
                 <tbody>
                   {displayedPlayers.map((p, i) => {
+                    const prevRounds = isNotFirstRound
+                      ? rounds.filter(r => r.order_index < (activeRound?.order_index ?? 0))
+                      : []
                     const showMedal = sortBy === 'score-desc'
                     const playerEliminated = getIsEliminated(p.id)
                     const cellReadOnly = isReadOnly || playerEliminated
@@ -410,6 +557,13 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                           </div>
                         </div>
                       </td>
+                      {prevRounds.map(r => (
+                        <td key={r.id} style={{ textAlign: 'center' }}>
+                          <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--sky)' }}>
+                            {prevTotals[r.id]?.[p.id] ?? 0}
+                          </span>
+                        </td>
+                      ))}
                       {criteria.map(c => {
                         const cellKey = `${p.id}:${c.id}`
                         const locked = lockedCells[cellKey]
@@ -440,7 +594,16 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                                 ref={inputRef}
                                 type="number"
                                 value={inputValue}
-                                onChange={e => setInputValue(e.target.value)}
+                                onChange={e => {
+                                  const raw = e.target.value
+                                  if (raw === '') { setInputValue(''); return }
+                                  const num = parseInt(raw)
+                                  if (!isNaN(num) && c.max_score !== null && num > c.max_score) {
+                                    setInputValue(String(c.max_score))
+                                  } else {
+                                    setInputValue(raw)
+                                  }
+                                }}
                                 onBlur={() => commitEdit(p.id, c.id)}
                                 onKeyDown={e => handleKeyDown(e, p.id, c.id)}
                                 style={{
@@ -455,7 +618,13 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                               />
                             ) : (
                               <div
-                                onClick={cellReadOnly ? undefined : () => startEdit(p.id, c.id, score ?? null)}
+                                onClick={cellReadOnly ? undefined : () => {
+                                  if (judges.length > 0) {
+                                    openJudgeModal(p.id, c, resolvePlayerLabel(p.field_values, primaryField))
+                                  } else {
+                                    startEdit(p.id, c.id, score ?? null)
+                                  }
+                                }}
                                 style={{
                                   padding: '5px 10px', borderRadius: 8,
                                   cursor: cellReadOnly ? 'default' : 'pointer',
@@ -465,7 +634,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                                   minWidth: 40, display: 'inline-block',
                                   transition: 'background 0.15s',
                                 }}
-                                title={cellReadOnly ? undefined : 'Click to edit'}
+                                title={cellReadOnly ? undefined : judges.length > 0 ? 'Click to enter judge scores' : 'Click to edit'}
                               >
                                 {score ?? '—'}
                               </div>
@@ -479,7 +648,7 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
                     </tr>
                     {event.rounds_connected && !isLastRound && cutoffAfterIndex === i && i < displayedPlayers.length - 1 && (
                       <tr aria-hidden="true">
-                        <td colSpan={criteria.length + 3} style={{ padding: '2px 0', pointerEvents: 'none' }}>
+                        <td colSpan={criteria.length + 3 + (isNotFirstRound ? rounds.filter(r => r.order_index < (activeRound?.order_index ?? 0)).length : 0)} style={{ padding: '2px 0', pointerEvents: 'none' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 10px', color: 'var(--text-mute)', fontSize: 11 }}>
                             <div style={{ flex: 1, borderTop: '1px dashed var(--border-strong)' }} />
                             <span style={{ whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 4 }}>
@@ -503,6 +672,101 @@ export function ScoreEntryClient({ event, admin, cursorTrackingEnabled, primaryF
           )
         })()}
       </div>
+
+      {/* Judge scoring modal */}
+      {judgeModal && (
+        <div
+          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}
+          onClick={e => { if (e.target === e.currentTarget) closeJudgeModal() }}
+        >
+          <div className="bb-card col" style={{ width: '100%', maxWidth: 480, gap: 0 }}>
+            <div className="card-h" style={{ marginBottom: 16 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Judge Scores</h3>
+                <div style={{ fontSize: 12, color: 'var(--text-3)', marginTop: 3 }}>
+                  {judgeModal.playerLabel} &middot; {judgeModal.criterionName}
+                  {judgeModal.maxScore != null && <span> &middot; max {judgeModal.maxScore} per judge</span>}
+                </div>
+              </div>
+              <button className="btn ghost sm" onClick={closeJudgeModal} style={{ flexShrink: 0 }}>
+                <Icon name="x" size={14} />
+              </button>
+            </div>
+
+            {judgeScoresLoading ? (
+              <Skeleton height={120} />
+            ) : (
+              <div className="col" style={{ gap: 10 }}>
+                {judges.map(j => (
+                  <div key={j.id} className="row" style={{ gap: 12, alignItems: 'center' }}>
+                    <span style={{ flex: 1, fontSize: 14, fontWeight: 500 }}>{j.name}</span>
+                    <input
+                      type="number"
+                      className="input"
+                      value={judgeInputs[j.id] ?? ''}
+                      onChange={e => {
+                        const raw = e.target.value
+                        if (raw === '') { setJudgeInputs(prev => ({ ...prev, [j.id]: '' })); return }
+                        const num = parseInt(raw)
+                        const clamped = !isNaN(num) && judgeModal.maxScore !== null && num > judgeModal.maxScore
+                          ? String(judgeModal.maxScore)
+                          : raw
+                        setJudgeInputs(prev => ({ ...prev, [j.id]: clamped }))
+                      }}
+                      style={{ width: 90, textAlign: 'center' }}
+                      min={0}
+                      max={judgeModal.maxScore ?? undefined}
+                      placeholder="—"
+                    />
+                    {judgeModal.maxScore != null && (
+                      <span style={{ fontSize: 12, color: 'var(--text-mute)', width: 52 }}>/ {judgeModal.maxScore}</span>
+                    )}
+                  </div>
+                ))}
+
+                {(() => {
+                  const vals = judges
+                    .map(j => judgeInputs[j.id])
+                    .filter(v => v !== undefined && v !== '')
+                    .map(v => parseInt(v))
+                    .filter(v => !isNaN(v))
+                  const sum = vals.reduce((a, b) => a + b, 0)
+                  const avg = vals.length > 0 ? (sum / vals.length).toFixed(2) : null
+                  return (
+                    <div style={{ borderTop: '1px solid var(--border)', marginTop: 6, paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-2)' }}>Average</span>
+                        <span style={{ fontSize: 20, fontWeight: 800, color: 'var(--coral)' }}>
+                          {avg ?? '—'}
+                          {judgeModal.maxScore != null && (
+                            <span style={{ fontSize: 13, fontWeight: 400, color: 'var(--text-3)' }}> / {judgeModal.maxScore}</span>
+                          )}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-2)' }}>Total</span>
+                        <span style={{ fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
+                          {vals.length > 0 ? sum : '—'}
+                          {judgeModal.maxScore != null && vals.length > 0 && (
+                            <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-3)' }}> / {judgeModal.maxScore * judges.length}</span>
+                          )}
+                        </span>
+                      </div>
+                    </div>
+                  )
+                })()}
+
+                <div className="row" style={{ gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+                  <button className="btn ghost" onClick={closeJudgeModal}>Cancel</button>
+                  <button className="btn primary" onClick={saveJudgeScores} disabled={judgeSaving}>
+                    {judgeSaving ? 'Saving…' : <><Icon name="check" size={14} /> Save Scores</>}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Right panel — live leaderboard */}
       <div className="col" style={{ gap: 14 }}>

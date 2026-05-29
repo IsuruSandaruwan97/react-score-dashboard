@@ -1,0 +1,1 @@
+-- No-op: scores.score stays integer (judge aggregate is a sum, not an average)

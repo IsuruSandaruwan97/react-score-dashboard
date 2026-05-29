@@ -11,6 +11,7 @@ interface Admin { id: string; role: string; name: string }
 interface Criterion { id?: string; name: string; maxScore: string }
 interface RoundConfig { id?: string; name: string; criteria: Criterion[] }
 interface FieldDef { id?: string; fieldName: string; fieldType: 'text' | 'email' | 'number' | 'url'; isRequired: boolean; isPrimary: boolean }
+interface JudgeDef { id?: string; name: string }
 
 const BANNER_COLORS = ['#c0392b', '#e67e22', '#f1c40f', '#27ae60', '#2980b9', '#8e44ad', '#2c3e50', '#1abc9c']
 const FIELD_TYPES = ['text', 'email', 'number', 'url'] as const
@@ -35,6 +36,7 @@ interface InitialEvent {
     scoring_criteria: Array<{ id: string; name: string; max_score: number | null; order_index: number }>
   }>
   field_defs: Array<{ id: string; field_name: string; field_type: string; is_required: boolean; is_primary: boolean; order_index: number }>
+  judges: Array<{ id: string; name: string; order_index: number }>
 }
 
 interface Props { admin: Admin; mode: 'create' | 'edit'; eventId?: string; initialEvent?: InitialEvent }
@@ -66,6 +68,13 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
             .map(c => ({ id: c.id, name: c.name, maxScore: c.max_score?.toString() ?? '' })),
         }))
       : [{ name: '', criteria: [{ name: '', maxScore: '' }] }]
+  )
+
+  // Judges
+  const [judges, setJudges] = useState<JudgeDef[]>(
+    initialEvent?.judges
+      ? initialEvent.judges.sort((a, b) => a.order_index - b.order_index).map(j => ({ id: j.id, name: j.name }))
+      : []
   )
 
   // Step 3
@@ -170,6 +179,7 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
         fields,
         roundsConnected,
         advanceCount: roundsConnected ? advanceCount : null,
+        judges: judges.filter(j => j.name.trim()),
       }
 
       if (mode === 'edit' && eventId) {
@@ -287,6 +297,43 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
               </div>
             )}
           </div>
+          {/* Judges */}
+          <div style={{ padding: '14px 16px', background: 'var(--surface-soft)', borderRadius: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <div>
+              <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)' }}>Judges</div>
+              <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--text-3)', lineHeight: 1.55 }}>
+                Add judges for this event. When judges are configured, score entry shows a per-judge
+                scoring modal. The final score is the average of all judge scores.
+              </p>
+            </div>
+            {judges.map((j, i) => (
+              <div key={i} className="row" style={{ gap: 8 }}>
+                <input
+                  className="input"
+                  placeholder={`Judge ${i + 1} name`}
+                  value={j.name}
+                  onChange={e => setJudges(prev => prev.map((jj, idx) => idx === i ? { ...jj, name: e.target.value } : jj))}
+                  style={{ flex: 1 }}
+                />
+                <button
+                  className="btn danger sm"
+                  type="button"
+                  onClick={() => setJudges(prev => prev.filter((_, idx) => idx !== i))}
+                >
+                  <Icon name="x" size={14} />
+                </button>
+              </div>
+            ))}
+            <button
+              className="btn ghost sm"
+              type="button"
+              style={{ alignSelf: 'flex-start' }}
+              onClick={() => setJudges(prev => [...prev, { name: '' }])}
+            >
+              <Icon name="plus" size={14} /> Add Judge
+            </button>
+          </div>
+
           <div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn primary" onClick={() => goToStep(2)}>
               Next: Round Configuration <Icon name="arrowR" size={16} />
@@ -483,6 +530,12 @@ export function EventCreateClient({ admin, mode, eventId, initialEvent }: Props)
                 {roundsConnected
                   ? <>Connected Rounds — top <b>{advanceCount}</b> players advance per round</>
                   : 'Independent Rounds'}
+              </div>
+              <div style={{ marginTop: 4 }}>
+                <b>Judges:</b>{' '}
+                {judges.filter(j => j.name.trim()).length > 0
+                  ? judges.filter(j => j.name.trim()).map(j => j.name).join(', ')
+                  : <span style={{ color: 'var(--text-3)' }}>None (direct score entry)</span>}
               </div>
             </div>
           </div>

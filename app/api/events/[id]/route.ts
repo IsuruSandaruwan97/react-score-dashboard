@@ -24,7 +24,7 @@ export async function PUT(
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount } = await request.json()
+    const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount, judges } = await request.json()
 
     const { error: evErr } = await supabase.from('events')
       .update({
@@ -77,6 +77,22 @@ export async function PUT(
           event_id: eventId, field_name: f.fieldName,
           field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, order_index: i,
         })
+      }
+    }
+
+    // Sync judges: delete removed, update/insert remaining
+    const { data: existingJudges } = await supabase.from('event_judges').select('id').eq('event_id', eventId)
+    const existingIds = new Set((existingJudges ?? []).map(j => j.id))
+    const incomingIds = new Set(((judges ?? []) as { id?: string }[]).filter(j => j.id).map(j => j.id as string))
+    for (const id of existingIds) {
+      if (!incomingIds.has(id)) await supabase.from('event_judges').delete().eq('id', id)
+    }
+    for (let i = 0; i < ((judges ?? []) as { id?: string; name: string }[]).length; i++) {
+      const j = (judges as { id?: string; name: string }[])[i]
+      if (j.id) {
+        await supabase.from('event_judges').update({ name: j.name, order_index: i }).eq('id', j.id)
+      } else {
+        await supabase.from('event_judges').insert({ event_id: eventId, name: j.name, order_index: i })
       }
     }
 

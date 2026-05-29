@@ -96,5 +96,22 @@ export function useRealtimeScores({
     }
   }, [eventId, roundId, flashCell, onScoreUpdate])
 
-  return { scores, setScores, updateScore, flashingCells, isConnected }
+  const broadcastUpdate = useCallback(
+    (playerId: string, criterionId: string, score: number) => {
+      const key = `${playerId}:${criterionId}`
+      setScores(prev => ({ ...prev, [key]: score }))
+      flashCell(key)
+      if (channelRef.current) {
+        broadcastScoreUpdate(channelRef.current, {
+          player_id: playerId,
+          criterion_id: criterionId,
+          score,
+          updated_by: '',
+        })
+      }
+    },
+    [flashCell]
+  )
+
+  return { scores, setScores, updateScore, broadcastUpdate, flashingCells, isConnected }
 }
