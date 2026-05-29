@@ -2,108 +2,172 @@
 
 function Dashboard({ role, onNav, onOpenEvent }) {
   const { EVENTS, PLAYERS, ADMINS, AUDIT_LOG } = window.BBDATA;
-  const [selEvent, setSelEvent] = React.useState("vesak-2025");
-  const activeEvents = EVENTS.filter(e => e.status === "active").length;
+  const [selEvent, setSelEvent] = React.useState("vesak-2026");
+  const activeEvents = EVENTS.filter((e) => e.status === "active").length;
 
-  const topPlayers = PLAYERS
-    .filter(p => p.event === selEvent)
-    .map(p => ({ ...p, total: Object.values(p.scores || {}).reduce((s,v)=>s+v,0) }))
-    .sort((a,b) => b.total - a.total)
+  const topPlayers = PLAYERS.filter((p) => p.event === selEvent)
+    .map((p) => ({
+      ...p,
+      total: Object.values(p.scores || {}).reduce((s, v) => s + v, 0),
+    }))
+    .sort((a, b) => b.total - a.total)
     .slice(0, 6);
 
   const recentEvents = EVENTS.slice(0, 4);
   const recentActivity = AUDIT_LOG.slice(0, 6);
-  const onlineAdmins = ADMINS.filter(a => a.online);
+  const onlineAdmins = ADMINS.filter((a) => a.online);
 
   return (
-    <div className="col" style={{gap: 18}}>
+    <div className="col" style={{ gap: 18 }}>
       {/* Stat cards */}
       <div className="stat-grid">
         <div className="stat accent">
           <div className="lbl">Total Events</div>
           <div className="val">{EVENTS.length}</div>
           <div className="sub">+2 this month</div>
-          <div className="ico"><Icon name="events" size={18}/></div>
+          <div className="ico">
+            <Icon name="events" size={18} />
+          </div>
         </div>
         <div className="stat">
           <div className="lbl">Active Events</div>
           <div className="val">{activeEvents}</div>
           <div className="sub">3 currently scoring</div>
-          <div className="ico"><Icon name="flame" size={18}/></div>
+          <div className="ico">
+            <Icon name="flame" size={18} />
+          </div>
         </div>
         <div className="stat">
           <div className="lbl">Total Players</div>
           <div className="val">254</div>
           <div className="sub">+45 this week</div>
-          <div className="ico"><Icon name="players" size={18}/></div>
+          <div className="ico">
+            <Icon name="players" size={18} />
+          </div>
         </div>
         <div className="stat">
-          <div className="lbl">{role === "super" ? "Total Admins" : "Active Sessions"}</div>
+          <div className="lbl">
+            {role === "super" ? "Total Admins" : "Active Sessions"}
+          </div>
           <div className="val">{role === "super" ? ADMINS.length : 3}</div>
-          <div className="sub">{role === "super" ? `${onlineAdmins.length} online now` : "Across 2 devices"}</div>
-          <div className="ico"><Icon name="admins" size={18}/></div>
+          <div className="sub">
+            {role === "super"
+              ? `${onlineAdmins.length} online now`
+              : "Across 2 devices"}
+          </div>
+          <div className="ico">
+            <Icon name="admins" size={18} />
+          </div>
         </div>
       </div>
 
       {/* Hero + side stack */}
       <div className="bb-grid-2col">
         {/* Featured event hero */}
-        <FeaturedEvent event={EVENTS[0]} onOpen={() => onOpenEvent(EVENTS[0].id)} />
+        <FeaturedEvent
+          event={EVENTS[0]}
+          onOpen={() => onOpenEvent(EVENTS[0].id)}
+        />
 
         {/* Quick event cards stack (right column) */}
-        <div className="col" style={{gap: 10}}>
-          {EVENTS.slice(1, 4).map(ev => (
-            <QuickEventTile key={ev.id} event={ev} onOpen={() => onOpenEvent(ev.id)} />
+        <div className="col" style={{ gap: 10 }}>
+          {EVENTS.slice(1, 4).map((ev) => (
+            <QuickEventTile
+              key={ev.id}
+              event={ev}
+              onOpen={() => onOpenEvent(ev.id)}
+            />
           ))}
         </div>
       </div>
 
       {/* Two-column main: Left (recent events + activity) | Right (top players + online admins) */}
       <div className="bb-grid-2col">
-        <div className="col" style={{gap: 18}}>
+        <div className="col" style={{ gap: 18 }}>
           {/* Recent Events */}
           <div className="bb-card flush">
-            <div className="card-h" style={{padding: "20px 22px 0"}}>
+            <div className="card-h" style={{ padding: "20px 22px 0" }}>
               <h3>Recent Events</h3>
-              <a className="link" onClick={() => onNav("events")}>View All <Icon name="arrowR" size={14}/></a>
+              <a className="link" onClick={() => onNav("events")}>
+                View All <Icon name="arrowR" size={14} />
+              </a>
             </div>
-            <div style={{padding: "14px 22px 18px"}}>
+            <div style={{ padding: "14px 22px 18px" }}>
               <table className="bb-table">
                 <thead>
                   <tr>
                     <th>Event Name</th>
-                    <th style={{width:"80px"}}>Rounds</th>
-                    <th style={{width:"90px"}}>Players</th>
-                    <th style={{width:"110px"}}>Status</th>
-                    <th style={{width:"80px"}}></th>
+                    <th style={{ width: "80px" }}>Rounds</th>
+                    <th style={{ width: "90px" }}>Players</th>
+                    <th style={{ width: "110px" }}>Status</th>
+                    <th style={{ width: "80px" }}></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recentEvents.map(e => (
+                  {recentEvents.map((e) => (
                     <tr key={e.id}>
                       <td>
-                        <div className="row" style={{gap: 12}}>
-                          <span style={{
-                            width: 28, height: 28, borderRadius: 7,
-                            background: e.color, flexShrink: 0,
-                            boxShadow: "inset 0 -4px 0 rgba(0,0,0,0.15)"
-                          }}/>
-                          <div style={{minWidth: 0, lineHeight: 1.3}}>
-                            <div style={{fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"}}>{e.name}</div>
-                            <div className="muted" style={{fontSize: 11, marginTop: 2}}>{e.createdAt}</div>
+                        <div className="row" style={{ gap: 12 }}>
+                          <span
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: 7,
+                              background: e.color,
+                              flexShrink: 0,
+                              boxShadow: "inset 0 -4px 0 rgba(0,0,0,0.15)",
+                            }}
+                          />
+                          <div style={{ minWidth: 0, lineHeight: 1.3 }}>
+                            <div
+                              style={{
+                                fontWeight: 600,
+                                whiteSpace: "nowrap",
+                                overflow: "hidden",
+                                textOverflow: "ellipsis",
+                              }}
+                            >
+                              {e.name}
+                            </div>
+                            <div
+                              className="muted"
+                              style={{ fontSize: 11, marginTop: 2 }}
+                            >
+                              {e.createdAt}
+                            </div>
                           </div>
                         </div>
                       </td>
                       <td className="muted">{e.rounds}</td>
                       <td className="muted">{e.players}</td>
                       <td>
-                        <span className={"badge " + (e.status === "active" ? "active" : "disabled")}>
-                          {e.status === "active" && <span className="pulse" style={{width:6,height:6,borderRadius:"50%",background:"currentColor"}}/>}
+                        <span
+                          className={
+                            "badge " +
+                            (e.status === "active" ? "active" : "disabled")
+                          }
+                        >
+                          {e.status === "active" && (
+                            <span
+                              className="pulse"
+                              style={{
+                                width: 6,
+                                height: 6,
+                                borderRadius: "50%",
+                                background: "currentColor",
+                              }}
+                            />
+                          )}
                           {e.status === "active" ? "Active" : "Disabled"}
                         </span>
                       </td>
                       <td>
-                        <button className="btn xs" onClick={() => onOpenEvent(e.id)}>View</button>
+                        <button
+                          className="btn xs"
+                          onClick={() => onOpenEvent(e.id)}
+                        >
+                          View
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -116,26 +180,51 @@ function Dashboard({ role, onNav, onOpenEvent }) {
           <div className="bb-card">
             <div className="card-h">
               <h3>Recent Activity</h3>
-              <a className="link" onClick={() => onNav("audit")}>View Full Audit Log <Icon name="arrowR" size={14}/></a>
+              <a className="link" onClick={() => onNav("audit")}>
+                View Full Audit Log <Icon name="arrowR" size={14} />
+              </a>
             </div>
-            <div className="col" style={{gap: 4}}>
-              {recentActivity.map(a => (
+            <div className="col" style={{ gap: 4 }}>
+              {recentActivity.map((a) => (
                 <div key={a.id} className="activity-row">
-                  <div className={"avatar " + adminColor(a.user)} style={{width: 34, height: 34, fontSize: 11}}>
+                  <div
+                    className={"avatar " + adminColor(a.user)}
+                    style={{ width: 34, height: 34, fontSize: 11 }}
+                  >
                     {initials(a.user)}
                   </div>
-                  <div style={{flex: 1, minWidth: 0}}>
-                    <div style={{fontSize: 13.5}}>
-                      <b>{a.user}</b> <span className="muted">{actionVerb(a.action)}</span>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5 }}>
+                      <b>{a.user}</b>{" "}
+                      <span className="muted">{actionVerb(a.action)}</span>
                     </div>
-                    <div className="muted" style={{fontSize: 12, marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap"}}>
+                    <div
+                      className="muted"
+                      style={{
+                        fontSize: 12,
+                        marginTop: 2,
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
                       {a.detail.replace(/^[^—]+— /, "")}
                     </div>
                   </div>
-                  <span className="action-tag-wrap" style={{flexShrink: 0}}>
+                  <span className="action-tag-wrap" style={{ flexShrink: 0 }}>
                     <span className={"action-tag " + a.action}>{a.action}</span>
                   </span>
-                  <div className="muted" style={{fontSize: 11, width: 80, textAlign: "right", flexShrink: 0}}>{a.relative}</div>
+                  <div
+                    className="muted"
+                    style={{
+                      fontSize: 11,
+                      width: 80,
+                      textAlign: "right",
+                      flexShrink: 0,
+                    }}
+                  >
+                    {a.relative}
+                  </div>
                 </div>
               ))}
             </div>
@@ -151,28 +240,46 @@ function Dashboard({ role, onNav, onOpenEvent }) {
           </div>
         </div>
 
-        <div className="col" style={{gap: 18}}>
+        <div className="col" style={{ gap: 18 }}>
           {/* Top Players */}
           <div className="bb-card">
             <div className="card-h">
               <h3>Top Players</h3>
-              <BBSelect sm width={200}
-                value={selEvent} onChange={setSelEvent}
-                options={EVENTS.filter(e => e.status === "active").map(e => ({value: e.id, label: e.name.length > 22 ? e.name.slice(0,22)+"…" : e.name, swatch: e.color}))}
+              <BBSelect
+                sm
+                width={200}
+                value={selEvent}
+                onChange={setSelEvent}
+                options={EVENTS.filter((e) => e.status === "active").map(
+                  (e) => ({
+                    value: e.id,
+                    label:
+                      e.name.length > 22 ? e.name.slice(0, 22) + "…" : e.name,
+                    swatch: e.color,
+                  }),
+                )}
               />
             </div>
-            <div className="col" style={{gap: 8}}>
+            <div className="col" style={{ gap: 8 }}>
               {topPlayers.map((p, i) => (
                 <div key={p.id} className="top-player-row">
-                  <div className={"rank rank-" + (i+1)}>{i+1}</div>
-                  <div className={"avatar " + ["coral","voxel","gold","sky","plum","coral"][i]} style={{width: 32, height: 32}}>
-                    {p.ign.slice(0,2).toUpperCase()}
+                  <div className={"rank rank-" + (i + 1)}>{i + 1}</div>
+                  <div
+                    className={
+                      "avatar " +
+                      ["coral", "voxel", "gold", "sky", "plum", "coral"][i]
+                    }
+                    style={{ width: 32, height: 32 }}
+                  >
+                    {p.ign.slice(0, 2).toUpperCase()}
                   </div>
-                  <div style={{flex: 1, minWidth: 0}}>
-                    <div style={{fontSize: 13, fontWeight: 600}}>{p.ign}</div>
-                    <div className="muted" style={{fontSize: 11}}>{p.name}</div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>{p.ign}</div>
+                    <div className="muted" style={{ fontSize: 11 }}>
+                      {p.name}
+                    </div>
                   </div>
-                  <div style={{fontSize: 16, fontWeight: 800}}>{p.total}</div>
+                  <div style={{ fontSize: 16, fontWeight: 800 }}>{p.total}</div>
                 </div>
               ))}
             </div>
@@ -195,29 +302,60 @@ function Dashboard({ role, onNav, onOpenEvent }) {
           <div className="bb-card">
             <div className="card-h">
               <h3>Online Admins</h3>
-              <span className="badge live"><span className="pulse"/>{onlineAdmins.length} online</span>
+              <span className="badge live">
+                <span className="pulse" />
+                {onlineAdmins.length} online
+              </span>
             </div>
-            <div className="col" style={{gap: 8}}>
-              {ADMINS.slice(0, 6).map(a => (
+            <div className="col" style={{ gap: 8 }}>
+              {ADMINS.slice(0, 6).map((a) => (
                 <div key={a.id} className="online-admin-row">
-                  <div style={{position: "relative"}}>
-                    <div className={"avatar " + (a.color || "")} style={{width: 34, height: 34}}>{a.avatar}</div>
-                    <span className="dot" style={{
-                      position: "absolute", bottom: -1, right: -1,
-                      width: 10, height: 10, borderRadius: "50%",
-                      background: a.online ? "var(--voxel)" : "#6b4a48",
-                      border: "2px solid var(--surface)"
-                    }}/>
+                  <div style={{ position: "relative" }}>
+                    <div
+                      className={"avatar " + (a.color || "")}
+                      style={{ width: 34, height: 34 }}
+                    >
+                      {a.avatar}
+                    </div>
+                    <span
+                      className="dot"
+                      style={{
+                        position: "absolute",
+                        bottom: -1,
+                        right: -1,
+                        width: 10,
+                        height: 10,
+                        borderRadius: "50%",
+                        background: a.online ? "var(--voxel)" : "#6b4a48",
+                        border: "2px solid var(--surface)",
+                      }}
+                    />
                   </div>
-                  <div style={{flex: 1, minWidth: 0}}>
-                    <div style={{fontSize: 13, fontWeight: 600}}>{a.name}</div>
-                    <div className="muted" style={{fontSize: 11}}>
-                      {a.inEvent
-                        ? <>Scoring · <span style={{color:"var(--coral)"}}>{eventName(a.inEvent)}</span></>
-                        : a.online ? "Online" : "Offline"}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 13, fontWeight: 600 }}>
+                      {a.name}
+                    </div>
+                    <div className="muted" style={{ fontSize: 11 }}>
+                      {a.inEvent ? (
+                        <>
+                          Scoring ·{" "}
+                          <span style={{ color: "var(--coral)" }}>
+                            {eventName(a.inEvent)}
+                          </span>
+                        </>
+                      ) : a.online ? (
+                        "Online"
+                      ) : (
+                        "Offline"
+                      )}
                     </div>
                   </div>
-                  {a.inEvent && <span className="badge live"><span className="pulse"/>Live</span>}
+                  {a.inEvent && (
+                    <span className="badge live">
+                      <span className="pulse" />
+                      Live
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -237,41 +375,96 @@ function FeaturedEvent({ event, onOpen }) {
       <div className="featured-bg" />
       <div className="featured-art">
         {/* voxel scene: floating cubes */}
-        <div className="fa-cube fa-c1"/>
-        <div className="fa-cube fa-c2"/>
-        <div className="fa-cube fa-c3"/>
-        <div className="fa-cube fa-c4"/>
-        <div className="fa-cube fa-c5"/>
-        <div className="fa-trophy"><Icon name="trophy" size={140} stroke={1.2}/></div>
+        <div className="fa-cube fa-c1" />
+        <div className="fa-cube fa-c2" />
+        <div className="fa-cube fa-c3" />
+        <div className="fa-cube fa-c4" />
+        <div className="fa-cube fa-c5" />
+        <div className="fa-trophy">
+          <Icon name="trophy" size={140} stroke={1.2} />
+        </div>
       </div>
       <div className="featured-content">
-        <div className="row" style={{gap: 8}}>
-          <span className="badge live" style={{background: "white", color: "var(--coral)"}}>
-            <Icon name="flame" size={12}/> Featured
+        <div className="row" style={{ gap: 8 }}>
+          <span
+            className="badge live"
+            style={{ background: "white", color: "var(--coral)" }}
+          >
+            <Icon name="flame" size={12} /> Featured
           </span>
           <span className="featured-chip">
-            <span style={{width: 14, height: 14, borderRadius: 4, background: "#2d1518", display: "grid", placeItems: "center", color: "white", fontSize: 8, fontWeight: 900}}>M</span>
+            <span
+              style={{
+                width: 14,
+                height: 14,
+                borderRadius: 4,
+                background: "#2d1518",
+                display: "grid",
+                placeItems: "center",
+                color: "white",
+                fontSize: 8,
+                fontWeight: 900,
+              }}
+            >
+              M
+            </span>
             Minecraft Java 1.20
           </span>
           <span className="featured-chip">
-            <span style={{width: 14, height: 14, borderRadius: 4, background: "#1a1a2e", display: "grid", placeItems: "center", color: "var(--voxel)", fontSize: 9, fontWeight: 900}}>‹/›</span>
+            <span
+              style={{
+                width: 14,
+                height: 14,
+                borderRadius: 4,
+                background: "#1a1a2e",
+                display: "grid",
+                placeItems: "center",
+                color: "var(--voxel)",
+                fontSize: 9,
+                fontWeight: 900,
+              }}
+            >
+              ‹/›
+            </span>
             Live Scoring
           </span>
         </div>
         <h2>{event.name}</h2>
-        <p>{event.description} Five themed rounds spanning lantern builds, temple architecture, and finale showcase.</p>
-        <div className="row featured-cta-row" style={{gap: 12, alignItems: "center"}}>
+        <p>
+          {event.description} Five themed rounds spanning lantern builds, temple
+          architecture, and finale showcase.
+        </p>
+        <div
+          className="row featured-cta-row"
+          style={{ gap: 12, alignItems: "center" }}
+        >
           <div className="featured-reviewers">
             <div className="avatar coral">KS</div>
             <div className="avatar voxel">EQ</div>
             <div className="avatar gold">RR</div>
           </div>
-          <button className="btn featured-meta-btn" style={{background: "white", color: "var(--coral)", borderColor:"transparent", whiteSpace: "nowrap"}}>
-            <Icon name="star" size={14}/> 84 Players · 5 Rounds
+          <button
+            className="btn featured-meta-btn"
+            style={{
+              background: "white",
+              color: "var(--coral)",
+              borderColor: "transparent",
+              whiteSpace: "nowrap",
+            }}
+          >
+            <Icon name="star" size={14} /> 84 Players · 5 Rounds
           </button>
           <div className="spacer" />
-          <button className="btn primary" style={{background:"white", color: "var(--coral)", whiteSpace: "nowrap"}} onClick={onOpen}>
-            Open Event <Icon name="arrowR" size={14}/>
+          <button
+            className="btn primary"
+            style={{
+              background: "white",
+              color: "var(--coral)",
+              whiteSpace: "nowrap",
+            }}
+            onClick={onOpen}
+          >
+            Open Event <Icon name="arrowR" size={14} />
           </button>
         </div>
       </div>
@@ -363,16 +556,17 @@ function FeaturedEvent({ event, onOpen }) {
 function QuickEventTile({ event, onOpen }) {
   return (
     <div className="quick-tile" onClick={onOpen}>
-      <div className="quick-tile-icon" style={{background: event.color}}>
-        <Icon name="cube" size={22}/>
+      <div className="quick-tile-icon" style={{ background: event.color }}>
+        <Icon name="cube" size={22} />
       </div>
-      <div style={{flex: 1, minWidth: 0}}>
-        <div style={{fontWeight: 700, fontSize: 14}}>{event.name}</div>
-        <div className="muted" style={{fontSize: 12, marginTop: 2}}>
-          {event.rounds} rounds · {event.players} players · {event.status === "active" ? "Active" : "Disabled"}
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontWeight: 700, fontSize: 14 }}>{event.name}</div>
+        <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
+          {event.rounds} rounds · {event.players} players ·{" "}
+          {event.status === "active" ? "Active" : "Disabled"}
         </div>
       </div>
-      <Icon name="chevR" size={18}/>
+      <Icon name="chevR" size={18} />
       <style>{`
         .quick-tile {
           flex: 1;
@@ -399,19 +593,35 @@ function QuickEventTile({ event, onOpen }) {
 }
 
 function initials(name) {
-  return name.split(" ").map(w => w[0]).slice(0,2).join("").toUpperCase();
+  return name
+    .split(" ")
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 }
 function adminColor(name) {
-  const colors = ["coral","voxel","gold","sky","plum"];
-  let h = 0; for (let i = 0; i < name.length; i++) h = (h*31 + name.charCodeAt(i)) >>> 0;
+  const colors = ["coral", "voxel", "gold", "sky", "plum"];
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
   return colors[h % colors.length];
 }
 function actionVerb(a) {
-  const verbs = { LOGIN: "logged in", LOGOUT: "logged out", CREATE: "created", UPDATE: "updated", DELETE: "deleted", ENABLE: "enabled", DISABLE: "disabled", UPLOAD: "uploaded", EXPORT: "exported" };
+  const verbs = {
+    LOGIN: "logged in",
+    LOGOUT: "logged out",
+    CREATE: "created",
+    UPDATE: "updated",
+    DELETE: "deleted",
+    ENABLE: "enabled",
+    DISABLE: "disabled",
+    UPLOAD: "uploaded",
+    EXPORT: "exported",
+  };
   return verbs[a] || a.toLowerCase();
 }
 function eventName(id) {
-  const e = window.BBDATA.EVENTS.find(x => x.id === id);
+  const e = window.BBDATA.EVENTS.find((x) => x.id === id);
   return e ? e.name : id;
 }
 
