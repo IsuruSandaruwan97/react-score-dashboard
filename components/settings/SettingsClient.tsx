@@ -699,7 +699,7 @@ function ScoreboardSection({
         </div>
 
         <div className="field">
-          <label>Confetti</label>
+          <label>Reveal Winners</label>
           <div className="row" style={{ gap: 12, alignItems: "center" }}>
             <button
               type="button"
