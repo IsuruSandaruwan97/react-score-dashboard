@@ -131,6 +131,7 @@ export function ScoreEntryClient({
     useRealtimeScores({
       eventId: event.id,
       roundId: activeRoundId,
+      criterionIds: criteria.map((c) => c.id),
       onScoreUpdate: onRemoteScoreUpdate,
     });
 

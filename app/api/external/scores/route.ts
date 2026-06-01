@@ -102,6 +102,7 @@ export async function POST(request: NextRequest) {
       status: 'updated' | 'not_found'
     }
     const results: ResultEntry[] = []
+    const broadcastQueue: { player_id: string; score: number }[] = []
 
     for (const [identifier, voteCount] of Object.entries(votes)) {
       const key = String(identifier).trim()
@@ -125,7 +126,42 @@ export async function POST(request: NextRequest) {
         { onConflict: 'player_id,criterion_id' }
       )
 
+      broadcastQueue.push({ player_id: player.id, score })
       results.push({ identifier: key, votes: Number(voteCount), score, status: 'updated' })
+    }
+
+    // Broadcast score updates so connected score-entry clients update live
+    if (broadcastQueue.length > 0) {
+      await new Promise<void>((resolve) => {
+        const channelName = `scores:${event_id}:${event.external_api_round_id}`
+        const ch = supabase.channel(channelName)
+        let resolved = false
+        const done = () => {
+          if (resolved) return
+          resolved = true
+          supabase.removeChannel(ch).catch(() => {})
+          resolve()
+        }
+        const timeout = setTimeout(done, 4000)
+        ch.subscribe(async (status) => {
+          if (status !== 'SUBSCRIBED') return
+          clearTimeout(timeout)
+          for (const u of broadcastQueue) {
+            await ch.send({
+              type: 'broadcast',
+              event: 'SCORE_UPDATE',
+              payload: {
+                type: 'SCORE_UPDATE',
+                player_id: u.player_id,
+                criterion_id: criterion.id,
+                score: u.score,
+                updated_by: 'external_api',
+              },
+            })
+          }
+          done()
+        })
+      })
     }
 
     return NextResponse.json({
