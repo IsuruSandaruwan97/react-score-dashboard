@@ -5,19 +5,28 @@ import { buildThemeCss, DEFAULT_THEME_COLOR } from '@/lib/theme'
 import { ThemeApplier } from '@/components/layout/ThemeApplier'
 import { createServiceClient } from '@/lib/supabase/server'
 
+const FALLBACK_FAVICON =
+  "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ec5751'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='central' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='18' fill='white'%3EB%3C/text%3E%3C/svg%3E"
+
 export async function generateMetadata(): Promise<Metadata> {
   try {
     const supabase = createServiceClient()
-    const { data } = await supabase.from('site_config').select('site_title, site_description, logo_url').limit(1).single()
+    const { data } = await supabase.from('site_config').select('site_title, site_description, logo_url, logo_char').limit(1).single()
+    const faviconUrl = data?.logo_url ?? (
+      data?.logo_char
+        ? `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23ec5751'/%3E%3Ctext x='50%25' y='50%25' dominant-baseline='central' text-anchor='middle' font-family='sans-serif' font-weight='800' font-size='18' fill='white'%3E${encodeURIComponent(data.logo_char.slice(0, 1))}%3C/text%3E%3C/svg%3E`
+        : FALLBACK_FAVICON
+    )
     return {
       title: data?.site_title ?? 'BLOCKBOARD — Minecraft Event Scoreboard',
       description: data?.site_description ?? 'Minecraft team event scoreboard admin dashboard',
-      ...(data?.logo_url ? { icons: { icon: data.logo_url } } : {}),
+      icons: { icon: faviconUrl },
     }
   } catch {
     return {
       title: 'BLOCKBOARD — Minecraft Event Scoreboard',
       description: 'Minecraft team event scoreboard admin dashboard',
+      icons: { icon: FALLBACK_FAVICON },
     }
   }
 }
