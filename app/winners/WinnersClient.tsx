@@ -733,6 +733,14 @@ export function WinnersClient({
   }, [count, replay, theme]);
 
   useEffect(() => {
+    if (!confettiOn) return undefined;
+    const id = window.setInterval(() => {
+      setFireKey((key) => key + 1);
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [confettiOn]);
+
+  useEffect(() => {
     const handler = (event: MessageEvent<{ type?: string }>) => {
       if (event.data?.type === "__activate_edit_mode") setTweaksOpen(true);
       if (event.data?.type === "__deactivate_edit_mode") setTweaksOpen(false);
