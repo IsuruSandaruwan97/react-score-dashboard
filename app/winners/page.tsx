@@ -23,7 +23,7 @@ export default async function WinnersPage() {
   const { data: siteConfig } = await supabase
     .from("site_config")
     .select(
-      "winners_event_id, winners_round_id, winners_count, winners_confetti, winners_show_points, scoreboard_theme",
+      "winners_event_id, winners_round_id, winners_count, winners_confetti, winners_show_points, scoreboard_theme, site_name  ",
     )
     .limit(1)
     .single();
@@ -80,6 +80,7 @@ export default async function WinnersPage() {
       initialCount={siteConfig?.winners_count ?? 10}
       initialConfetti={siteConfig?.winners_confetti ?? true}
       initialShowPoints={siteConfig?.winners_show_points ?? true}
+      siteName={siteConfig?.site_name ?? ""}
       eventName={eventName}
     />
   );

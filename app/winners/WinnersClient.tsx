@@ -244,7 +244,9 @@ function PodiumCard({
         {initials(player.name)}
       </div>
       <div className={styles.pname}>{player.name}</div>
-      {showPoints && <div className={styles.pscore}>{score.toLocaleString()}</div>}
+      {showPoints && (
+        <div className={styles.pscore}>{score.toLocaleString()}</div>
+      )}
       {showPoints && <div className={styles.pscoreLabel}>points</div>}
       <div className={styles.pbase}>#{rank}</div>
     </div>
@@ -685,6 +687,7 @@ interface Props {
   initialConfetti: boolean;
   initialShowPoints: boolean;
   eventName: string;
+  siteName?: string;
 }
 
 export function WinnersClient({
@@ -694,6 +697,7 @@ export function WinnersClient({
   initialConfetti,
   initialShowPoints,
   eventName,
+  siteName = "",
 }: Props) {
   const [theme, setTheme] = useState<WinnerTheme>(initialTheme);
   const [count, setCount] = useState(
@@ -839,7 +843,7 @@ export function WinnersClient({
           </section>
         )}
 
-        <div className={styles.foot}>Scored by event admins · BLOCKBOARD</div>
+        <div className={styles.foot}>Scored by {siteName}</div>
       </div>
 
       {tweaksOpen && (
