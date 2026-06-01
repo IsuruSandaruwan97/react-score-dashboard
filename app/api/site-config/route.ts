@@ -51,8 +51,10 @@ export async function PATCH(request: NextRequest) {
       scoreboard_streams?: unknown
       scoreboard_created_at_ms?: number
       winners_event_id?: string | null
+      winners_round_id?: string | null
       winners_count?: number
       winners_confetti?: boolean
+      winners_show_points?: boolean
     }
 
     const updates: Record<string, unknown> = { updated_at: new Date().toISOString(), updated_by: admin.id }
@@ -72,8 +74,10 @@ export async function PATCH(request: NextRequest) {
     if (body.scoreboard_streams !== undefined) updates.scoreboard_streams = body.scoreboard_streams
     if (body.scoreboard_created_at_ms !== undefined) updates.scoreboard_created_at_ms = Number(body.scoreboard_created_at_ms)
     if (body.winners_event_id !== undefined) updates.winners_event_id = body.winners_event_id || null
+    if (body.winners_round_id !== undefined) updates.winners_round_id = body.winners_round_id || null
     if (body.winners_count !== undefined) updates.winners_count = Math.max(1, Math.min(100, Number(body.winners_count)))
     if (body.winners_confetti !== undefined) updates.winners_confetti = Boolean(body.winners_confetti)
+    if (body.winners_show_points !== undefined) updates.winners_show_points = Boolean(body.winners_show_points)
 
     const { error } = await supabase.from('site_config').update(updates).neq('id', '00000000-0000-0000-0000-000000000000')
     if (error) throw new Error(error.message)

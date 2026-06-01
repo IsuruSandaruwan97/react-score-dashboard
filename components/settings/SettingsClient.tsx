@@ -15,6 +15,7 @@ interface Props {
   settings: Settings | null;
   siteConfig: SiteConfig | null;
   events: { id: string; name: string }[];
+  rounds: { id: string; event_id: string; name: string; order_index: number }[];
 }
 
 type Section =
@@ -24,7 +25,7 @@ type Section =
   | "security"
   | "site-config";
 
-export function SettingsClient({ admin, settings, siteConfig, events }: Props) {
+export function SettingsClient({ admin, settings, siteConfig, events, rounds }: Props) {
   const { toast } = useToast();
   const isSuperAdmin = admin.role === "super_admin";
   const [section, setSection] = useState<Section>("appearance");
@@ -124,6 +125,7 @@ export function SettingsClient({ admin, settings, siteConfig, events }: Props) {
             settings={settings}
             siteConfig={siteConfig}
             events={events}
+            rounds={rounds}
           />
         )}
         {section === "site-config" && isSuperAdmin && (
@@ -336,11 +338,13 @@ function ScoreboardSection({
   settings,
   siteConfig,
   events,
+  rounds,
 }: {
   admin: Admin;
   settings: Settings | null;
   siteConfig: SiteConfig | null;
   events: { id: string; name: string }[];
+  rounds: { id: string; event_id: string; name: string; order_index: number }[];
 }) {
   const { toast } = useToast();
 
@@ -369,11 +373,17 @@ function ScoreboardSection({
   const [winnersEventId, setWinnersEventId] = useState<string>(
     siteConfig?.winners_event_id ?? "",
   );
+  const [winnersRoundId, setWinnersRoundId] = useState<string>(
+    siteConfig?.winners_round_id ?? "",
+  );
   const [winnersCount, setWinnersCount] = useState(
     siteConfig?.winners_count ?? 10,
   );
   const [winnersConfetti, setWinnersConfetti] = useState(
     siteConfig?.winners_confetti ?? true,
+  );
+  const [winnersShowPoints, setWinnersShowPoints] = useState(
+    siteConfig?.winners_show_points ?? true,
   );
 
   const [saving, setSaving] = useState(false);
@@ -414,8 +424,10 @@ function ScoreboardSection({
       scoreboard_start_iso: sbStartISO,
       scoreboard_streams: sbStreams,
       winners_event_id: winnersEventId || null,
+      winners_round_id: winnersRoundId || null,
       winners_count: winnersCount,
       winners_confetti: winnersConfetti,
+      winners_show_points: winnersShowPoints,
     };
     if (sbStartISO !== origStartISO) {
       siteConfigPayload.scoreboard_created_at_ms = Date.now();
@@ -713,7 +725,10 @@ function ScoreboardSection({
           <select
             className="input"
             value={winnersEventId}
-            onChange={(e) => setWinnersEventId(e.target.value)}
+            onChange={(e) => {
+              setWinnersEventId(e.target.value);
+              setWinnersRoundId("");
+            }}
           >
             <option value="">— No event selected —</option>
             {events.map((ev) => (
@@ -726,6 +741,58 @@ function ScoreboardSection({
             The winners page shows top scorers from this event.
           </span>
         </div>
+
+        {winnersEventId && (
+          <div className="field">
+            <label>Score Basis</label>
+            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <button
+                type="button"
+                onClick={() => setWinnersRoundId("")}
+                style={{
+                  padding: "6px 14px",
+                  borderRadius: 8,
+                  fontSize: 13,
+                  fontWeight: 500,
+                  border: "1px solid var(--border)",
+                  cursor: "pointer",
+                  background: winnersRoundId === "" ? "var(--coral)" : "var(--surface-2)",
+                  color: winnersRoundId === "" ? "white" : "var(--text-1)",
+                }}
+              >
+                Total Score
+              </button>
+              {rounds
+                .filter((r) => r.event_id === winnersEventId)
+                .map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => setWinnersRoundId(r.id)}
+                    style={{
+                      padding: "6px 14px",
+                      borderRadius: 8,
+                      fontSize: 13,
+                      fontWeight: 500,
+                      border: "1px solid var(--border)",
+                      cursor: "pointer",
+                      background: winnersRoundId === r.id ? "var(--coral)" : "var(--surface-2)",
+                      color: winnersRoundId === r.id ? "white" : "var(--text-1)",
+                    }}
+                  >
+                    {r.name}
+                  </button>
+                ))}
+            </div>
+            <span className="helper">
+              Winners are ranked by{" "}
+              {winnersRoundId
+                ? `scores from the selected round`
+                : `total scores across all rounds`}
+              .
+            </span>
+          </div>
+        )}
 
         <div className="field" style={{ maxWidth: 200 }}>
           <label>Winners Shown</label>
@@ -788,6 +855,57 @@ function ScoreboardSection({
           </div>
           <span className="helper">
             Fire confetti when the winners are revealed.
+          </span>
+        </div>
+
+        <div className="field">
+          <label>Show Points</label>
+          <div className="row" style={{ gap: 12, alignItems: "center" }}>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={winnersShowPoints}
+              onClick={() => setWinnersShowPoints((v) => !v)}
+              style={{
+                width: 44,
+                height: 24,
+                borderRadius: 12,
+                border: "none",
+                cursor: "pointer",
+                background: winnersShowPoints
+                  ? "var(--coral)"
+                  : "var(--surface-2)",
+                position: "relative",
+                flexShrink: 0,
+                transition: "background 0.2s",
+              }}
+            >
+              <span
+                style={{
+                  position: "absolute",
+                  top: 3,
+                  left: winnersShowPoints ? 23 : 3,
+                  width: 18,
+                  height: 18,
+                  borderRadius: "50%",
+                  background: "white",
+                  transition: "left 0.2s",
+                  boxShadow: "0 1px 3px rgba(0,0,0,0.25)",
+                }}
+              />
+            </button>
+            <span
+              style={{
+                fontSize: 13,
+                color: winnersShowPoints ? "var(--text-1)" : "var(--text-3)",
+                fontWeight: 500,
+              }}
+            >
+              {winnersShowPoints ? "Visible" : "Hidden"}
+            </span>
+          </div>
+          <span className="helper">
+            Show or hide point totals on the winners page.
           </span>
         </div>
       </div>

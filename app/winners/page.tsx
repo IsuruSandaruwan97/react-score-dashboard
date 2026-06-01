@@ -23,7 +23,7 @@ export default async function WinnersPage() {
   const { data: siteConfig } = await supabase
     .from("site_config")
     .select(
-      "winners_event_id, winners_count, winners_confetti, scoreboard_theme",
+      "winners_event_id, winners_round_id, winners_count, winners_confetti, winners_show_points, scoreboard_theme",
     )
     .limit(1)
     .single();
@@ -32,11 +32,18 @@ export default async function WinnersPage() {
   let eventName = "";
 
   if (siteConfig?.winners_event_id) {
+    const useRound = Boolean(siteConfig.winners_round_id);
+
     const [leaderboardResult, eventResult] = await Promise.all([
-      supabase.rpc("get_event_leaderboard", {
-        p_event_id: siteConfig.winners_event_id,
-        p_limit: 100,
-      }),
+      useRound
+        ? supabase.rpc("get_round_leaderboard", {
+            p_round_id: siteConfig.winners_round_id,
+            p_limit: 100,
+          })
+        : supabase.rpc("get_event_leaderboard", {
+            p_event_id: siteConfig.winners_event_id,
+            p_limit: 100,
+          }),
       supabase
         .from("events")
         .select("name")
@@ -72,6 +79,7 @@ export default async function WinnersPage() {
       initialTheme={(siteConfig?.scoreboard_theme ?? "default") as WinnerTheme}
       initialCount={siteConfig?.winners_count ?? 10}
       initialConfetti={siteConfig?.winners_confetti ?? true}
+      initialShowPoints={siteConfig?.winners_show_points ?? true}
       eventName={eventName}
     />
   );

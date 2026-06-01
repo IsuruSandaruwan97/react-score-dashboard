@@ -215,11 +215,13 @@ function PodiumCard({
   rank,
   show,
   gradientIndex,
+  showPoints,
 }: {
   player: Winner;
   rank: number;
   show: boolean;
   gradientIndex: number;
+  showPoints: boolean;
 }) {
   const score = useCountUp(player.total, show);
 
@@ -242,8 +244,8 @@ function PodiumCard({
         {initials(player.name)}
       </div>
       <div className={styles.pname}>{player.name}</div>
-      <div className={styles.pscore}>{score.toLocaleString()}</div>
-      <div className={styles.pscoreLabel}>points</div>
+      {showPoints && <div className={styles.pscore}>{score.toLocaleString()}</div>}
+      {showPoints && <div className={styles.pscoreLabel}>points</div>}
       <div className={styles.pbase}>#{rank}</div>
     </div>
   );
@@ -255,12 +257,14 @@ function RestRow({
   show,
   gradientIndex,
   delay,
+  showPoints,
 }: {
   player: Winner;
   rank: number;
   show: boolean;
   gradientIndex: number;
   delay: number;
+  showPoints: boolean;
 }) {
   const score = useCountUp(player.total, show, 800);
 
@@ -284,10 +288,12 @@ function RestRow({
           <div className={styles.rname}>{player.name}</div>
         </div>
       </div>
-      <div className={styles.rscore}>
-        {score.toLocaleString()}
-        <small>points</small>
-      </div>
+      {showPoints && (
+        <div className={styles.rscore}>
+          {score.toLocaleString()}
+          <small>points</small>
+        </div>
+      )}
     </div>
   );
 }
@@ -567,6 +573,8 @@ function WinnersTweaks({
   setCount,
   confettiOn,
   setConfettiOn,
+  showPoints,
+  setShowPoints,
   onReplay,
   onSave,
   onClose,
@@ -579,6 +587,8 @@ function WinnersTweaks({
   setCount: (count: number) => void;
   confettiOn: boolean;
   setConfettiOn: (next: (current: boolean) => boolean) => void;
+  showPoints: boolean;
+  setShowPoints: (next: (current: boolean) => boolean) => void;
   onReplay: () => void;
   onSave: () => void;
   onClose: () => void;
@@ -635,6 +645,16 @@ function WinnersTweaks({
           onClick={() => setConfettiOn((value) => !value)}
         />
       </div>
+      <div className={styles.tweakLabel}>Points</div>
+      <div className={styles.tweakRow}>
+        <span>Show point totals</span>
+        <button
+          type="button"
+          aria-label="Toggle points"
+          className={`${styles.toggle} ${showPoints ? styles.on : ""}`}
+          onClick={() => setShowPoints((value) => !value)}
+        />
+      </div>
       <div className={styles.tweakLabel}>Reveal</div>
       <button type="button" className={styles.tweakButton} onClick={onReplay}>
         <Icon name="refresh" size={14} />
@@ -663,6 +683,7 @@ interface Props {
   initialTheme: WinnerTheme;
   initialCount: number;
   initialConfetti: boolean;
+  initialShowPoints: boolean;
   eventName: string;
 }
 
@@ -671,6 +692,7 @@ export function WinnersClient({
   initialTheme,
   initialCount,
   initialConfetti,
+  initialShowPoints,
   eventName,
 }: Props) {
   const [theme, setTheme] = useState<WinnerTheme>(initialTheme);
@@ -678,6 +700,7 @@ export function WinnersClient({
     Math.min(initialCount, Math.max(3, initialWinners.length)),
   );
   const [confettiOn, setConfettiOn] = useState(initialConfetti);
+  const [showPoints, setShowPoints] = useState(initialShowPoints);
   const [step, setStep] = useState(0);
   const [fireKey, setFireKey] = useState(0);
   const [replay, setReplay] = useState(0);
@@ -725,6 +748,7 @@ export function WinnersClient({
           scoreboard_theme: theme,
           winners_count: count,
           winners_confetti: confettiOn,
+          winners_show_points: showPoints,
         }),
       });
     } finally {
@@ -792,6 +816,7 @@ export function WinnersClient({
                 rank={rank}
                 show={visible(rank)}
                 gradientIndex={gradientFor(player.id)}
+                showPoints={showPoints}
               />
             );
           })}
@@ -808,6 +833,7 @@ export function WinnersClient({
                 show={step >= 5}
                 gradientIndex={gradientFor(player.id)}
                 delay={index * 90}
+                showPoints={showPoints}
               />
             ))}
           </section>
@@ -824,6 +850,8 @@ export function WinnersClient({
           setCount={setCount}
           confettiOn={confettiOn}
           setConfettiOn={setConfettiOn}
+          showPoints={showPoints}
+          setShowPoints={setShowPoints}
           onReplay={() => setReplay((value) => value + 1)}
           onSave={handleSave}
           onClose={() => {

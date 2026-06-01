@@ -139,8 +139,10 @@ export interface SiteConfig {
   scoreboard_streams: StreamConfig[]
   scoreboard_created_at_ms: number
   winners_event_id: string | null
+  winners_round_id: string | null
   winners_count: number
   winners_confetti: boolean
+  winners_show_points: boolean
   updated_at: string
   updated_by: string | null
 }
