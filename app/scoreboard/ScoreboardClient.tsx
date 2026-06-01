@@ -146,7 +146,7 @@ function Live({ theme, streams }: { theme: WinnerTheme; streams: StreamConfig[] 
   const streamCount = Math.max(1, activeStreams.length)
 
   return (
-    <div className={styles.wrap}>
+    <div className={`${styles.wrap} ${styles.liveWrap}`}>
       <WinnersDecor theme={theme} />
       <div className={`${winnerStyles.content} ${styles.content} ${styles.liveContent}`}>
         <div className={`${styles.head} ${styles.fade}`}>
@@ -203,8 +203,16 @@ function ScoreboardTweaks({
     ['countdown', 'Countdown'],
     ['live', 'Live'],
   ]
+  const MAX_STREAMS = 15
   const updateStream = (targetIndex: number, patch: Partial<StreamConfig>) => {
     setStreams(streams.map((stream, index) => (index === targetIndex ? { ...stream, ...patch } : stream)))
+  }
+  const addStream = () => {
+    if (streams.length >= MAX_STREAMS) return
+    setStreams([...streams, { on: false, name: `Stream ${streams.length + 1}`, url: '' }])
+  }
+  const removeStream = (targetIndex: number) => {
+    setStreams(streams.filter((_, index) => index !== targetIndex))
   }
   const quickStart = (hours: number) => {
     const date = new Date(Date.now() + hours * 3600000)
@@ -257,12 +265,15 @@ function ScoreboardTweaks({
         </>
       )}
 
-      <div className={styles.tweakLabel}>YouTube live streams</div>
+      <div className={styles.tweakLabel}>YouTube live streams ({streams.length}/{MAX_STREAMS})</div>
       {streams.map((stream, index) => (
         <div key={index} className={styles.streamTweak}>
           <div className={styles.tweakRow}>
             <input className={styles.streamNameInput} value={stream.name} onChange={(event) => updateStream(index, { name: event.target.value })} placeholder={`Stream ${index + 1}`} />
             <button type="button" aria-label={`Toggle stream ${index + 1}`} className={`${styles.toggle} ${stream.on ? styles.on : ''}`} onClick={() => updateStream(index, { on: !stream.on })} />
+            <button type="button" aria-label={`Remove stream ${index + 1}`} className={styles.removeStream} onClick={() => removeStream(index)}>
+              <Icon name="x" size={11} />
+            </button>
           </div>
           {stream.on && (
             <input
@@ -274,6 +285,12 @@ function ScoreboardTweaks({
           )}
         </div>
       ))}
+      {streams.length < MAX_STREAMS && (
+        <button type="button" className={styles.tweakButton} onClick={addStream} style={{ justifyContent: 'center' }}>
+          <Icon name="plus" size={13} />
+          Add stream
+        </button>
+      )}
 
       <button type="button" className={styles.tweakButton} onClick={onSave} disabled={saving} style={{ marginTop: 8, width: '100%', justifyContent: 'center', fontWeight: 600 }}>
         {saving ? 'Saving…' : 'Save'}

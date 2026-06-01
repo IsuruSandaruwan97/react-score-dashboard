@@ -241,6 +241,24 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+.streams4 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.streams5,
+.streams6,
+.streams7,
+.streams8,
+.streams9,
+.streams10,
+.streams11,
+.streams12,
+.streams13,
+.streams14,
+.streams15 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .stream {
   position: relative;
   overflow: hidden;
@@ -517,16 +535,54 @@
   transform: translateX(16px);
 }
 
+.removeStream {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+
+.removeStream:hover {
+  opacity: 1;
+}
+
 @media (min-width: 768px) {
   .wrap {
     height: 100%;
     min-height: unset;
   }
+
+  .liveWrap {
+    overflow-y: auto;
+    justify-content: flex-start;
+    padding: clamp(28px, 5vw, 64px) clamp(16px, 4vw, 56px) 80px;
+  }
 }
 
 @media (max-width: 880px) {
   .streams2,
-  .streams3 {
+  .streams3,
+  .streams4,
+  .streams5,
+  .streams6,
+  .streams7,
+  .streams8,
+  .streams9,
+  .streams10,
+  .streams11,
+  .streams12,
+  .streams13,
+  .streams14,
+  .streams15 {
     grid-template-columns: minmax(0, 640px);
     justify-content: center;
   }

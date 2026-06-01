@@ -391,8 +391,19 @@ function ScoreboardSection({
     ["live", "Live"],
   ];
 
+  const MAX_STREAMS = 15;
+
   function updateStream(idx: number, patch: Partial<StreamConfig>) {
     setSbStreams(sbStreams.map((s, i) => (i === idx ? { ...s, ...patch } : s)));
+  }
+
+  function addStream() {
+    if (sbStreams.length >= MAX_STREAMS) return;
+    setSbStreams([...sbStreams, { on: false, name: `Stream ${sbStreams.length + 1}`, url: "" }]);
+  }
+
+  function removeStream(idx: number) {
+    setSbStreams(sbStreams.filter((_, i) => i !== idx));
   }
 
   async function save() {
@@ -634,6 +645,26 @@ function ScoreboardSection({
                       }}
                     />
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => removeStream(idx)}
+                    title="Remove stream"
+                    style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 6,
+                      border: "1px solid var(--border)",
+                      background: "var(--surface-2)",
+                      cursor: "pointer",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexShrink: 0,
+                      color: "var(--text-2)",
+                    }}
+                  >
+                    <Icon name="trash" size={13} />
+                  </button>
                 </div>
                 {stream.on && (
                   <input
@@ -646,8 +677,19 @@ function ScoreboardSection({
               </div>
             ))}
           </div>
+          {sbStreams.length < MAX_STREAMS && (
+            <button
+              type="button"
+              className="btn ghost sm"
+              onClick={addStream}
+              style={{ alignSelf: "flex-start", marginTop: 4 }}
+            >
+              <Icon name="plus" size={14} />
+              Add Stream
+            </button>
+          )}
           <span className="helper">
-            Active streams are shown on the live scoreboard page.
+            Active streams are shown on the live scoreboard page ({sbStreams.length}/{MAX_STREAMS}).
           </span>
         </div>
       </div>
