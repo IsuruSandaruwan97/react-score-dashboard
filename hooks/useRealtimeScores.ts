@@ -8,6 +8,7 @@ import type { ScoreUpdateBroadcast, ScoresMap } from '@/types'
 interface UseRealtimeScoresOptions {
   eventId: string
   roundId: string
+  criterionIds?: string[]
   initialScores?: ScoresMap
   onScoreUpdate?: (playerId: string, criterionId: string, score: number) => void
 }
@@ -15,6 +16,8 @@ interface UseRealtimeScoresOptions {
 export function useRealtimeScores({
   eventId,
   roundId,
+  // criterionIds accepted for caller compatibility; broadcast channel handles filtering
+  criterionIds: _criterionIds,
   initialScores = {},
   onScoreUpdate,
 }: UseRealtimeScoresOptions) {
@@ -86,27 +89,6 @@ export function useRealtimeScores({
         flashCell(key)
         onScoreUpdate?.(payload.player_id, payload.criterion_id, payload.score)
       })
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'scores' },
-        (payload: { new: Record<string, unknown> }) => {
-          const record = payload.new
-          if (!record) return
-          const playerId = record.player_id as string
-          const criterionId = record.criterion_id as string
-          const score = record.score as number | null
-          // Only handle criteria belonging to this round
-          if (criterionIdsRef.current.size > 0 && !criterionIdsRef.current.has(criterionId)) return
-          const key = `${playerId}:${criterionId}`
-          // Skip if score hasn't changed — avoids double-flash when admin saves normally
-          setScores(prev => {
-            if (prev[key] === score) return prev
-            flashCell(key)
-            onScoreUpdate?.(playerId, criterionId, score ?? 0)
-            return { ...prev, [key]: score }
-          })
-        }
-      )
       .subscribe((status) => {
         setIsConnected(status === 'SUBSCRIBED')
       })
