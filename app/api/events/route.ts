@@ -36,7 +36,7 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('events')
-      .select('id, name, description, banner_color, is_enabled, created_at, rounds:rounds(count), players:players(count)', { count: 'exact' })
+      .select('id, name, description, banner_color, is_enabled, created_at, rounds:rounds!event_id(count), players:players(count)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(from, to)
 

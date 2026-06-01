@@ -12,7 +12,7 @@ export default async function ScoresPage() {
     .from('events')
     .select(`
       id, name, banner_color, is_enabled,
-      rounds:rounds(id, name, is_enabled, order_index, scoring_criteria:scoring_criteria(count)),
+      rounds:rounds!event_id(id, name, is_enabled, order_index, scoring_criteria:scoring_criteria(count)),
       players:players(count)
     `)
     .order('created_at', { ascending: false })

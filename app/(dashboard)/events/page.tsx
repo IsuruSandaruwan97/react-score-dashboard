@@ -27,7 +27,7 @@ export default async function EventsPage() {
 
   let eventsQuery = supabase
     .from('events')
-    .select('id, name, description, banner_color, is_enabled, created_at, rounds:rounds(count), players:players(count)', { count: 'exact' })
+    .select('id, name, description, banner_color, is_enabled, created_at, rounds:rounds!event_id(count), players:players(count)', { count: 'exact' })
     .order('created_at', { ascending: false })
     .range(0, PAGE_SIZE - 1)
   if (!isSuperAdmin) eventsQuery = eventsQuery.eq('is_enabled', true)

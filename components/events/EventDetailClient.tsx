@@ -23,6 +23,10 @@ interface EventData {
   description: string | null
   banner_color: string
   is_enabled: boolean
+  external_api_enabled: boolean
+  external_api_ign_field: string
+  external_api_round_id: string | null
+  external_api_criterion_id: string | null
   created_at: string
   created_by: string
   creator: { name: string } | null
@@ -80,6 +84,13 @@ export function EventDetailClient({
   const [bulkLoading, setBulkLoading] = useState(false)
   const [editPlayer, setEditPlayer] = useState<PlayerRow | null>(null)
   const [editFieldValues, setEditFieldValues] = useState<Record<string, string>>({})
+
+  // External API config state
+  const [apiEnabled, setApiEnabled] = useState(initialEvent.external_api_enabled ?? false)
+  const [apiIgnField, setApiIgnField] = useState(initialEvent.external_api_ign_field ?? 'IGN')
+  const [apiRoundId, setApiRoundId] = useState<string>(initialEvent.external_api_round_id ?? '')
+  const [apiCriterionId, setApiCriterionId] = useState<string>(initialEvent.external_api_criterion_id ?? '')
+  const [apiSaving, setApiSaving] = useState(false)
 
   // Rounds tab state
   const [expandedRound, setExpandedRound] = useState<string | null>(null)
@@ -333,6 +344,28 @@ export function EventDetailClient({
     }
   }
 
+  async function saveApiConfig() {
+    setApiSaving(true)
+    try {
+      const res = await fetch(`/api/events/${event.id}/external-api`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          external_api_enabled: apiEnabled,
+          external_api_ign_field: apiIgnField,
+          external_api_round_id: apiRoundId || null,
+          external_api_criterion_id: apiCriterionId || null,
+        }),
+      })
+      if (!res.ok) throw new Error('Failed to save')
+      toast('Voting API config saved!')
+    } catch {
+      toast('Failed to save API config', 'error')
+    } finally {
+      setApiSaving(false)
+    }
+  }
+
   async function exportScores() {
     // Fetch all players + all round scores in parallel via service-client API routes
     const [playersRes, ...scoreResults] = await Promise.all([
@@ -523,6 +556,123 @@ export function EventDetailClient({
                   </div>
                 </div>
               </div>
+
+              {isSuperAdmin && (() => {
+                const selectedRound = rounds.find(r => r.id === apiRoundId) ?? null
+                const selectedCriterion = selectedRound?.scoring_criteria.find(c => c.id === apiCriterionId) ?? null
+                const examplePayload = {
+                  event_id: event.id,
+                  votes: {
+                    [`<${apiIgnField} value>`]: 5,
+                    [`<${apiIgnField} value>`]: 3,
+                  },
+                }
+                return (
+                  <>
+                    <div className="divider" />
+                    <div>
+                      <h4 style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Voting API</h4>
+                      <p style={{ margin: '0 0 14px', fontSize: 12.5, color: 'var(--text-3)' }}>
+                        Allow an external system to push vote counts per player. Score = vote count × criterion max score.
+                      </p>
+                      <div className="col" style={{ gap: 14 }}>
+
+                        <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+                          <Toggle checked={apiEnabled} onChange={() => setApiEnabled(v => !v)} />
+                          <span style={{ fontSize: 13, fontWeight: 600 }}>{apiEnabled ? 'Enabled' : 'Disabled'}</span>
+                        </div>
+
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6, display: 'block' }}>
+                              Player identifier field
+                            </label>
+                            <select className="input" value={apiIgnField} onChange={e => setApiIgnField(e.target.value)}>
+                              {fieldDefs.map(f => (
+                                <option key={f.id} value={f.field_name}>{f.field_name}</option>
+                              ))}
+                              {fieldDefs.length === 0 && <option value="IGN">IGN</option>}
+                            </select>
+                            <span style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4, display: 'block' }}>
+                              Field used to look up players
+                            </span>
+                          </div>
+
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6, display: 'block' }}>
+                              Round
+                            </label>
+                            <select
+                              className="input"
+                              value={apiRoundId}
+                              onChange={e => { setApiRoundId(e.target.value); setApiCriterionId('') }}
+                            >
+                              <option value="">— select round —</option>
+                              {rounds.map(r => (
+                                <option key={r.id} value={r.id}>{r.name}{!r.is_enabled ? ' (locked)' : ''}</option>
+                              ))}
+                            </select>
+                          </div>
+
+                          <div>
+                            <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6, display: 'block' }}>
+                              Scoring criterion
+                            </label>
+                            <select
+                              className="input"
+                              value={apiCriterionId}
+                              onChange={e => setApiCriterionId(e.target.value)}
+                              disabled={!apiRoundId}
+                            >
+                              <option value="">— select criterion —</option>
+                              {(selectedRound?.scoring_criteria ?? []).map(c => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name}{c.max_score != null ? ` (×${c.max_score} pts/vote)` : ''}
+                                </option>
+                              ))}
+                            </select>
+                            {selectedCriterion?.max_score != null && (
+                              <span style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4, display: 'block' }}>
+                                Each vote = {selectedCriterion.max_score} pts
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {apiEnabled && apiCriterionId && (
+                          <div style={{ background: 'var(--surface-soft)', border: '1px solid var(--border)', borderRadius: 10, padding: '12px 14px' }}>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: 6 }}>
+                              Endpoint
+                            </div>
+                            <code style={{ fontSize: 12, color: 'var(--text-1)', wordBreak: 'break-all' }}>
+                              POST {process.env.NEXT_PUBLIC_APP_URL}/api/external/scores
+                            </code>
+                            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>
+                              Header: <code style={{ fontSize: 11 }}>X-API-Key: {'<EXTERNAL_API_KEY>'}</code>
+                            </div>
+                            <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.08em', margin: '10px 0 6px' }}>
+                              Example payload
+                            </div>
+                            <pre style={{ margin: 0, fontSize: 11, color: 'var(--text-2)', lineHeight: 1.6, overflow: 'auto' }}>
+                              {JSON.stringify(examplePayload, null, 2)}
+                            </pre>
+                            <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 8 }}>
+                              Each call fully replaces the previous vote counts.
+                              Score = vote count × {selectedCriterion?.max_score ?? 'max score'}.
+                            </div>
+                          </div>
+                        )}
+
+                        <div>
+                          <button className="btn primary" onClick={saveApiConfig} disabled={apiSaving}>
+                            {apiSaving ? 'Saving…' : 'Save Voting API Config'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )
+              })()}
             </div>
           )}
 

@@ -43,6 +43,10 @@ export interface Event {
   description: string | null
   banner_color: string
   is_enabled: boolean
+  external_api_enabled: boolean
+  external_api_ign_field: string
+  external_api_round_id: string | null
+  external_api_criterion_id: string | null
   created_at: string
   created_by: string
 }

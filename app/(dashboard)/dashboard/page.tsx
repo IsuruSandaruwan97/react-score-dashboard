@@ -45,13 +45,13 @@ export default async function DashboardPage() {
     supabase.from('players').select('*', { count: 'exact', head: true }),
     supabase
       .from('events')
-      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds(count), players:players(count)')
+      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds!event_id(count), players:players(count)')
       .order('created_at', { ascending: false })
       .limit(6),
     // Embed top_players in the featured event query to eliminate the sequential waterfall
     supabase
       .from('events')
-      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds(count), players:players(count), top_players:players(id, field_values, scores(score))')
+      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds!event_id(count), players:players(count), top_players:players(id, field_values, scores(score))')
       .eq('is_enabled', true)
       .order('created_at', { ascending: false })
       .limit(1),

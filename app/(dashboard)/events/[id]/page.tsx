@@ -28,8 +28,9 @@ export default async function EventDetailPage({ params }: Props) {
       .from('events')
       .select(`
         id, name, description, banner_color, is_enabled, created_at, created_by,
+        external_api_enabled, external_api_ign_field, external_api_round_id, external_api_criterion_id,
         creator:user!events_created_by_fkey(name),
-        rounds:rounds(id, name, order_index, is_enabled, scoring_criteria(id, name, max_score, order_index)),
+        rounds:rounds!event_id(id, name, order_index, is_enabled, scoring_criteria(id, name, max_score, order_index)),
         players:players(count)
       `)
       .eq('id', id)
