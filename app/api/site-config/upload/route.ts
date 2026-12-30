@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { imageExtension, MAX_UPLOAD_BYTES, saveUpload } from '@/lib/storage'
+import { getDb } from '@/lib/db'
 
 export async function POST(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user')
       .select('id, role, is_active')
       .eq('id', session.user.id)
@@ -28,25 +27,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
     }
 
-    if (!file.type.startsWith('image/')) {
-      return NextResponse.json({ error: 'File must be an image' }, { status: 400 })
+    const ext = imageExtension(file.type)
+    if (!ext) {
+      return NextResponse.json({ error: 'File must be a JPG, PNG, GIF, WebP or SVG image' }, { status: 400 })
     }
 
-    if (file.size > 2 * 1024 * 1024) {
+    if (file.size > MAX_UPLOAD_BYTES) {
       return NextResponse.json({ error: 'File must be under 2MB' }, { status: 400 })
     }
 
-    const ext = file.name.split('.').pop() ?? 'png'
-    const filename = `logo-${Date.now()}.${ext}`
-    const buffer = Buffer.from(await file.arrayBuffer())
-
-    const { error: uploadError } = await supabase.storage
-      .from('logos')
-      .upload(filename, buffer, { contentType: file.type, upsert: true })
-
-    if (uploadError) throw new Error(uploadError.message)
-
-    const { data: { publicUrl } } = supabase.storage.from('logos').getPublicUrl(filename)
+    const publicUrl = await saveUpload('logos', `logo-${Date.now()}.${ext}`, Buffer.from(await file.arrayBuffer()))
 
     return NextResponse.json({ url: publicUrl })
   } catch (err) {

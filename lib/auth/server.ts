@@ -2,7 +2,7 @@ import { cache } from 'react'
 import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import type { Admin } from '@/types'
 
 export const getCurrentSession = cache(async () => {
@@ -16,15 +16,15 @@ export const getCurrentAdmin = cache(async (): Promise<Admin | null> => {
     return null
   }
 
-  const supabase = createServiceClient()
-  const { data: admin } = await supabase
+  const db = getDb()
+  const { data: admin } = await db
     .from('user')
     .select('*')
     .eq('id', session.user.id)
     .single()
 
   if (admin) {
-    await supabase.from('user').update({ last_active_at: new Date().toISOString() }).eq('id', session.user.id)
+    await db.from('user').update({ last_active_at: new Date().toISOString() }).eq('id', session.user.id)
   }
 
   return (admin as Admin | null) ?? null

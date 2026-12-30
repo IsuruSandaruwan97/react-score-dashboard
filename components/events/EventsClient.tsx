@@ -205,7 +205,7 @@ export function EventsClient({
                 <tr>
                   <th>Event</th>
                   <th>Rounds</th>
-                  <th>Players</th>
+                  <th>Participants</th>
                   <th>Created</th>
                   <th>Status</th>
                   <th></th>
@@ -251,7 +251,7 @@ export function EventsClient({
                 <SummaryRow label="Disabled" value={stats.disabled} color="dim" />
                 <div className="divider" />
                 <SummaryRow label="Total Rounds" value={stats.totalRounds} color="gold" />
-                <SummaryRow label="Total Players" value={stats.totalPlayers} color="sky" />
+                <SummaryRow label="Total Participants" value={stats.totalPlayers} color="sky" />
               </>
             ) : (
               Array.from({ length: 5 }).map((_, i) => (
@@ -322,7 +322,7 @@ function EventCard({
         </p>
         <div className="row" style={{ gap: 16, marginBottom: 14, paddingBottom: 14, borderBottom: '1px solid var(--border)' }}>
           <Metric icon="scores" label="Rounds" value={rounds} />
-          <Metric icon="players" label="Players" value={players} />
+          <Metric icon="players" label="Participants" value={players} />
           <Metric icon="calendar" label="Created" value={format(new Date(event.created_at), 'MMM d')} />
         </div>
         <div className="row">

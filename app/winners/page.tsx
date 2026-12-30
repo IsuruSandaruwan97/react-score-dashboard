@@ -1,26 +1,26 @@
 import type { Metadata } from "next";
-import { createServiceClient } from "@/lib/supabase/server";
+import { getDb } from "@/lib/db";
 import { WinnersClient } from "./WinnersClient";
 import type { WinnerTheme } from "./WinnersClient";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const supabase = createServiceClient();
-  const { data } = await supabase
+  const db = getDb();
+  const { data } = await db
     .from("site_config")
     .select("site_name")
     .limit(1)
     .single();
   const siteName = data?.site_name ?? "BLOCKBOARD";
   return {
-    title: "Winners - Vesak Minecraft Event 2026",
+    title: `Winners - ${siteName}`,
     description: `Final standings winners announcement for ${siteName}`,
   };
 }
 
 export default async function WinnersPage() {
-  const supabase = createServiceClient();
+  const db = getDb();
 
-  const { data: siteConfig } = await supabase
+  const { data: siteConfig } = await db
     .from("site_config")
     .select(
       "winners_event_id, winners_round_id, winners_count, winners_confetti, winners_show_points, scoreboard_theme, site_name  ",
@@ -36,15 +36,15 @@ export default async function WinnersPage() {
 
     const [leaderboardResult, eventResult] = await Promise.all([
       useRound
-        ? supabase.rpc("get_round_leaderboard", {
+        ? db.rpc("get_round_leaderboard", {
             p_round_id: siteConfig.winners_round_id,
             p_limit: 100,
           })
-        : supabase.rpc("get_event_leaderboard", {
+        : db.rpc("get_event_leaderboard", {
             p_event_id: siteConfig.winners_event_id,
             p_limit: 100,
           }),
-      supabase
+      db
         .from("events")
         .select("name")
         .eq("id", siteConfig.winners_event_id)

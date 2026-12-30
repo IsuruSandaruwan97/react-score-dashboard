@@ -69,7 +69,7 @@ const DEFAULT_FIELDS: FieldDef[] = [
     sortDirection: "asc",
   },
   {
-    fieldName: "IGN",
+    fieldName: "Display Name",
     fieldType: "text",
     isRequired: true,
     isPrimary: true,
@@ -378,7 +378,7 @@ export function EventCreateClient({
         {[
           { n: 1, label: "Event Details" },
           { n: 2, label: "Round Config" },
-          { n: 3, label: "Player Fields" },
+          { n: 3, label: "Participant Fields" },
           { n: 4, label: "Review" },
         ].map((s, i, arr) => (
           <Fragment key={s.n}>
@@ -405,7 +405,7 @@ export function EventCreateClient({
             </label>
             <input
               className={`input${errors.name ? " invalid" : ""}`}
-              placeholder="e.g. Vesak Minecraft Event 2026"
+              placeholder="e.g. Global Innovation Challenge 2026"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -495,8 +495,8 @@ export function EventCreateClient({
                     lineHeight: 1.55,
                   }}
                 >
-                  Only the top N players advance from each round to the next.
-                  Players tied at position N all advance. Final standings are
+                  Only the top N participants advance from each round to the next.
+                  Participants tied at position N all advance. Final standings are
                   determined by total score across all rounds.
                 </p>
               </div>
@@ -504,7 +504,7 @@ export function EventCreateClient({
             {roundsConnected && (
               <div className="field" style={{ margin: 0, paddingLeft: 44 }}>
                 <label style={{ fontSize: 12 }}>
-                  Players advancing per round <span className="req">*</span>
+                  Participants advancing per round <span className="req">*</span>
                 </label>
                 <input
                   className={`input${errors.advanceCount ? " invalid" : ""}`}
@@ -524,7 +524,7 @@ export function EventCreateClient({
                     lineHeight: 1.5,
                   }}
                 >
-                  If multiple players tie at this position, all tied players
+                  If multiple participants tie at this position, all tied participants
                   advance.
                 </p>
                 {errors.advanceCount && (
@@ -696,7 +696,7 @@ export function EventCreateClient({
               <Icon name="chevL" size={16} /> Back
             </button>
             <button className="btn primary" onClick={() => goToStep(3)}>
-              Next: Player Fields <Icon name="arrowR" size={16} />
+              Next: Participant Fields <Icon name="arrowR" size={16} />
             </button>
           </div>
         </div>
@@ -706,9 +706,9 @@ export function EventCreateClient({
       {step === 3 && (
         <div className="col" style={{ gap: 16 }}>
           <div className="bb-card">
-            <h3 style={{ margin: "0 0 6px" }}>Configure Player Fields</h3>
+            <h3 style={{ margin: "0 0 6px" }}>Configure Participant Fields</h3>
             <p style={{ margin: 0, fontSize: 13, color: "var(--text-3)" }}>
-              Define what information will be collected for each player.
+              Define what information will be collected for each participant.
             </p>
             <div
               style={{
@@ -720,7 +720,7 @@ export function EventCreateClient({
                 color: "var(--text-3)",
               }}
             >
-              Player ID and Created At are always included automatically.
+              Participant ID and Created At are always included automatically.
             </div>
           </div>
           <div className="bb-card col" style={{ gap: 12 }}>
@@ -739,19 +739,19 @@ export function EventCreateClient({
               <span style={{ width: 70, textAlign: "center" }}>Required</span>
               <span
                 style={{ width: 70, textAlign: "center" }}
-                title="Show this field as a column in all player tables"
+                title="Show this field as a column in all participant tables"
               >
                 Table
               </span>
               <span
                 style={{ width: 70, textAlign: "center" }}
-                title="The primary field is used as the player's display name in tables and logs"
+                title="The primary field is used as the participant's display name in tables and logs"
               >
                 Primary ★
               </span>
               <span
                 style={{ width: 90, textAlign: "center" }}
-                title="Default sort order for the player list in the score board"
+                title="Default sort order for the participant list in the score board"
               >
                 Sort ↕
               </span>
@@ -917,7 +917,7 @@ export function EventCreateClient({
             <div
               style={{ fontSize: 11, color: "var(--text-mute)", marginTop: 2 }}
             >
-              ★ The primary field is shown as the player&apos;s name in tables,
+              ★ The primary field is shown as the participant&apos;s name in tables,
               score grids, and audit logs.
             </div>
             <button className="btn ghost sm" onClick={addField}>
@@ -1018,7 +1018,7 @@ export function EventCreateClient({
                 <b>Mode:</b>{" "}
                 {roundsConnected ? (
                   <>
-                    Connected Rounds — top <b>{advanceCount}</b> players advance
+                    Connected Rounds — top <b>{advanceCount}</b> participants advance
                     per round
                   </>
                 ) : (
@@ -1072,7 +1072,7 @@ export function EventCreateClient({
           </div>
           <div className="bb-card col" style={{ gap: 12 }}>
             <div className="row" style={{ justifyContent: "space-between" }}>
-              <b>Player Fields</b>
+              <b>Participant Fields</b>
               <button className="btn ghost xs" onClick={() => setStep(3)}>
                 Edit &rarr;
               </button>

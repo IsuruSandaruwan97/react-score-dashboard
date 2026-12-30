@@ -1,19 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction, getIpFromRequest } from '@/lib/audit'
 
 const DEFAULT_SETTINGS_ID = '00000000-0000-0000-0000-000000000001'
 
 export async function PATCH(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user').select('id, name, role').eq('id', session.user.id).single()
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
@@ -27,10 +25,10 @@ export async function PATCH(request: NextRequest) {
     }
 
     const { settingsId = DEFAULT_SETTINGS_ID, details, ...fields } = body
-    const { error } = await supabase.from('settings').upsert({ id: settingsId, updated_by: admin.id, ...fields })
+    const { error } = await db.from('settings').upsert({ id: settingsId, updated_by: admin.id, ...fields })
     if (error) throw new Error(error.message)
 
-    await logAction({ supabase, admin, action: 'UPDATE', targetType: 'settings', details, ipAddress: getIpFromRequest(request) })
+    await logAction({ db, admin, action: 'UPDATE', targetType: 'settings', details, ipAddress: getIpFromRequest(request) })
     return NextResponse.json({ ok: true })
   } catch (err) {
     console.error('PATCH /api/settings:', err)

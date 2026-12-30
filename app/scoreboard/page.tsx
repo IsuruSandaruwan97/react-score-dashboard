@@ -1,25 +1,26 @@
 import type { Metadata } from "next";
-import { createServiceClient } from "@/lib/supabase/server";
+import { getDb } from "@/lib/db";
+import { getCurrentEventName } from "@/lib/public-event";
 import type { StreamConfig } from "@/types";
 import { ScoreboardClient } from "./ScoreboardClient";
 
 export async function generateMetadata(): Promise<Metadata> {
-  const supabase = createServiceClient();
-  const { data } = await supabase
+  const db = getDb();
+  const { data } = await db
     .from("site_config")
     .select("site_name")
     .limit(1)
     .single();
   const siteName = data?.site_name ?? "BLOCKBOARD";
   return {
-    title: "Scoreboard - Vesak Minecraft Event 2026",
+    title: `Scoreboard - ${siteName}`,
     description: `Public event scoreboard state for ${siteName}`,
   };
 }
 
 export default async function ScoreboardPage() {
-  const supabase = createServiceClient();
-  const { data } = await supabase
+  const db = getDb();
+  const { data } = await db
     .from("site_config")
     .select(
       "scoreboard_theme, scoreboard_mode, scoreboard_start_iso, scoreboard_streams, scoreboard_created_at_ms",
@@ -29,6 +30,7 @@ export default async function ScoreboardPage() {
 
   return (
     <ScoreboardClient
+      eventName={await getCurrentEventName()}
       initialTheme={data?.scoreboard_theme ?? "default"}
       initialMode={data?.scoreboard_mode ?? "auto"}
       initialStartISO={data?.scoreboard_start_iso ?? ""}

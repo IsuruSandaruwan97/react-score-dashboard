@@ -47,7 +47,7 @@ function useNow(active: boolean) {
   return now
 }
 
-function Countdown({ target, theme, startISO, createdAtMs }: { target: number; theme: WinnerTheme; startISO: string; createdAtMs: number }) {
+function Countdown({ target, eventName, theme, startISO, createdAtMs }: { target: number; eventName: string; theme: WinnerTheme; startISO: string; createdAtMs: number }) {
   const now = useNow(true)
   const diff = Math.max(0, target - now)
   const days = Math.floor(diff / 86400000)
@@ -83,7 +83,7 @@ function Countdown({ target, theme, startISO, createdAtMs }: { target: number; t
           </span>
           <h1 className={styles.title}>Results go live when the event begins</h1>
           <p className={styles.sub}>
-            The leaderboard is sealed until the <b>{WINNER_THEMES[theme].title}</b> kicks off. Sit tight - the countdown is on.
+            The leaderboard is sealed until the <b>{eventName || WINNER_THEMES[theme].title}</b> kicks off. Sit tight - the countdown is on.
           </p>
         </div>
 
@@ -141,7 +141,7 @@ function Stream({ stream, index }: { stream: Partial<StreamConfig>; index: numbe
   )
 }
 
-function Live({ theme, streams }: { theme: WinnerTheme; streams: StreamConfig[] }) {
+function Live({ eventName, theme, streams }: { eventName: string; theme: WinnerTheme; streams: StreamConfig[] }) {
   const activeStreams = streams.filter((stream) => stream.on)
   const streamCount = Math.max(1, activeStreams.length)
 
@@ -154,7 +154,7 @@ function Live({ theme, streams }: { theme: WinnerTheme; streams: StreamConfig[] 
             <span className={styles.liveDot} />
             Live now
           </span>
-          <h1 className={styles.title}>{WINNER_THEMES[theme].title}</h1>
+          <h1 className={styles.title}>{eventName || WINNER_THEMES[theme].title}</h1>
           <p className={styles.sub}>The event is underway. Final standings publish here the moment scoring wraps.</p>
         </div>
 
@@ -300,6 +300,7 @@ function ScoreboardTweaks({
 }
 
 interface InitialConfig {
+  eventName: string
   initialTheme: string
   initialMode: string
   initialStartISO: string
@@ -307,7 +308,7 @@ interface InitialConfig {
   initialCreatedAtMs: number
 }
 
-export function ScoreboardClient({ initialTheme, initialMode, initialStartISO, initialStreams, initialCreatedAtMs }: InitialConfig) {
+export function ScoreboardClient({ eventName, initialTheme, initialMode, initialStartISO, initialStreams, initialCreatedAtMs }: InitialConfig) {
   const [theme, setTheme] = useState<WinnerTheme>((initialTheme as WinnerTheme) || 'default')
   const [mode, setMode] = useState<Mode>((initialMode as Mode) || 'auto')
   const [startISO, setStartISO] = useState(initialStartISO)
@@ -362,7 +363,7 @@ export function ScoreboardClient({ initialTheme, initialMode, initialStartISO, i
 
   return (
     <main className={`${winnerStyles.stage} ${winnerStyles[theme]} ${styles.page} ${ready ? styles.ready : ''}`}>
-      {isLive ? <Live theme={theme} streams={streams} /> : <Countdown target={target} theme={theme} startISO={startISO} createdAtMs={createdAtMs} />}
+      {isLive ? <Live eventName={eventName} theme={theme} streams={streams} /> : <Countdown target={target} eventName={eventName} theme={theme} startISO={startISO} createdAtMs={createdAtMs} />}
 
       {tweaksOpen && (
         <ScoreboardTweaks

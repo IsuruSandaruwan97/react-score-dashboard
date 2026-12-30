@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useSyncExternalStore } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { createChannel, type RealtimeChannel } from '@/lib/realtime/client'
 import type { PresenceState, AdminRole } from '@/types'
 
 // ── Presence snapshot (who's online) ─────────────────────────────────────────
@@ -25,8 +25,7 @@ export function useGlobalPresenceSnapshot() {
 }
 
 // ── Editing state (who is actively editing a cell) ────────────────────────────
-// Delivered via Broadcast on the SAME presence:global channel to avoid
-// any Supabase Realtime authorization issues with separate channel names.
+// Delivered as a broadcast on the presence:global channel.
 let editingStateMap: Record<string, boolean> = {}
 const editingListeners = new Set<() => void>()
 
@@ -47,22 +46,16 @@ export function useEditingStateSnapshot() {
 }
 
 // Module-level refs — one global channel per tab, set on mount, cleared on unmount
-let globalChannel: ReturnType<ReturnType<typeof createClient>['channel']> | null = null
+let globalChannel: RealtimeChannel | null = null
 let selfAdminId: string | null = null
 
 // Called by usePresence when a cell lock is acquired or released.
-// Sends on the already-established presence:global channel so there are
-// no authorization issues with a separate channel name.
 export function updateGlobalIsEditing(isEditing: boolean) {
   if (!globalChannel || !selfAdminId) return
   // Update own state immediately — zero latency for self
   setEditing(selfAdminId, isEditing)
   // Broadcast to all other connected clients
-  globalChannel.send({
-    type: 'broadcast',
-    event: 'editing_state',
-    payload: { admin_id: selfAdminId, is_editing: isEditing },
-  })
+  globalChannel.send('editing_state', { admin_id: selfAdminId, is_editing: isEditing })
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────
@@ -86,40 +79,35 @@ export function useGlobalPresence({
   currentEventName = null,
   onPresenceChange,
 }: UseGlobalPresenceOptions) {
-  const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
+  const channelRef = useRef<RealtimeChannel | null>(null)
 
   useEffect(() => {
-    const supabase = createClient()
-    // Single channel handles both Presence (online status) and
-    // Broadcast (editing state) — reusing one channel avoids separate
-    // channel authorization and halves the number of WS subscriptions.
-    const channel = supabase.channel('presence:global', {
-      config: { broadcast: { self: false, ack: false } },
-    })
+    // One channel carries both presence (online status) and broadcasts (editing state).
+    const channel = createChannel('presence:global')
     channelRef.current = channel
     globalChannel = channel
     selfAdminId = adminId
 
     channel
-      .on('presence', { event: 'sync' }, () => {
+      .onPresenceSync(() => {
         const state = channel.presenceState<PresenceState>()
         const presences = Object.values(state).flat()
         setPresenceSnapshot(presences)
         onPresenceChange?.(presences)
       })
-      .on('presence', { event: 'leave' }, ({ leftPresences }) => {
+      .onPresenceLeave(({ leftPresences }) => {
         // Auto-clear editing state when an admin disconnects
         for (const p of leftPresences as unknown as PresenceState[]) {
           if (editingStateMap[p.admin_id]) setEditing(p.admin_id, false)
         }
       })
-      .on('broadcast', { event: 'editing_state' }, ({ payload }) => {
+      .onBroadcast('editing_state', ({ payload }) => {
         const { admin_id, is_editing } = payload as { admin_id: string; is_editing: boolean }
         if (admin_id) setEditing(admin_id, is_editing)
       })
-      .subscribe(async (status) => {
+      .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          await channel.track({
+          channel.track({
             admin_id: adminId,
             admin_name: adminName,
             admin_role: adminRole,
@@ -136,7 +124,7 @@ export function useGlobalPresence({
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload)
       channel.untrack()
-      supabase.removeChannel(channel)
+      channel.unsubscribe()
       channelRef.current = null
       globalChannel = null
       selfAdminId = null

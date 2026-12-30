@@ -1,0 +1,14 @@
+.git
+.next
+node_modules
+.env
+.env.*
+.vscode
+.idea
+designs
+docs
+supabase
+uploads
+*.log
+*.tsbuildinfo
+BLOCKBOARD_EMBEDDED_HTML.txt

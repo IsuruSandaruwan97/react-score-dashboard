@@ -87,7 +87,7 @@ export function EventDetailClient({
 
   // External API config state
   const [apiEnabled, setApiEnabled] = useState(initialEvent.external_api_enabled ?? false)
-  const [apiIgnField, setApiIgnField] = useState(initialEvent.external_api_ign_field ?? 'IGN')
+  const [apiIgnField, setApiIgnField] = useState(initialEvent.external_api_ign_field ?? 'Display Name')
   const [apiRoundId, setApiRoundId] = useState<string>(initialEvent.external_api_round_id ?? '')
   const [apiCriterionId, setApiCriterionId] = useState<string>(initialEvent.external_api_criterion_id ?? '')
   const [apiSaving, setApiSaving] = useState(false)
@@ -112,7 +112,7 @@ export function EventDetailClient({
     fetch(`/api/events/${event.id}/player-fields`, { cache: 'no-store' })
       .then(async res => {
         const json = await res.json()
-        if (!res.ok) throw new Error(json.error ?? 'Failed to load player fields')
+        if (!res.ok) throw new Error(json.error ?? 'Failed to load participant fields')
         const defs = (json.fields ?? []) as FieldDef[]
         setFieldDefs(defs)
         const init: Record<string, string> = {}
@@ -120,7 +120,7 @@ export function EventDetailClient({
         setAddFieldValues(init)
       })
       .catch(err => {
-        toast(err instanceof Error ? err.message : 'Failed to load player fields', 'error')
+        toast(err instanceof Error ? err.message : 'Failed to load participant fields', 'error')
         setFieldDefs([])
       })
   }, [event.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -138,12 +138,12 @@ export function EventDetailClient({
 
       const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error ?? 'Failed to load players')
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load participants')
 
       setPlayers((json.players ?? []) as PlayerRow[])
       setPlayerTotal((json.total ?? 0) as number)
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Failed to load players', 'error')
+      toast(err instanceof Error ? err.message : 'Failed to load participants', 'error')
       setPlayers([])
       setPlayerTotal(0)
     } finally {
@@ -210,9 +210,9 @@ export function EventDetailClient({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ eventId: event.id, fieldValues: addFieldValues, eventName: event.name }),
     })
-    if (!res.ok) { toast('Failed to add player', 'error'); setAddLoading(false); return }
+    if (!res.ok) { toast('Failed to add participant', 'error'); setAddLoading(false); return }
 
-    toast('Player added!')
+    toast('Participant added!')
     setShowAddPlayer(false)
     setAddFieldValues(Object.fromEntries(fieldDefs.map(f => [f.field_name, ''])))
     setAddErrors({})
@@ -227,8 +227,8 @@ export function EventDetailClient({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fieldValues: editFieldValues, eventName: event.name }),
     })
-    if (!res.ok) { toast('Failed to update player', 'error'); return }
-    toast('Player updated!')
+    if (!res.ok) { toast('Failed to update participant', 'error'); return }
+    toast('Participant updated!')
     setEditPlayer(null)
     fetchPlayers()
   }
@@ -240,8 +240,8 @@ export function EventDetailClient({
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ eventName: event.name }),
     })
-    if (!res.ok) { toast('Failed to delete player', 'error'); return }
-    toast('Player deleted')
+    if (!res.ok) { toast('Failed to delete participant', 'error'); return }
+    toast('Participant deleted')
     setDeleteTarget(null)
     fetchPlayers()
   }
@@ -280,7 +280,7 @@ export function EventDetailClient({
       })
       const { count = 0 } = res.ok ? await res.json() : {}
 
-      toast(`${count} players uploaded!`)
+      toast(`${count} participants uploaded!`)
       setShowBulkUpload(false)
       setBulkFile(null)
       fetchPlayers()
@@ -295,7 +295,7 @@ export function EventDetailClient({
     const headers = fieldDefs.map(f => f.field_name)
     const ws = XLSX.utils.aoa_to_sheet([headers, headers.map(() => '')])
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Players')
+    XLSX.utils.book_append_sheet(wb, ws, 'Participants')
     XLSX.writeFile(wb, `${event.name.replace(/\s+/g, '_')}_players_template.xlsx`)
   }
 
@@ -443,7 +443,7 @@ export function EventDetailClient({
                   <span><Icon name="calendar" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> Created {format(new Date(event.created_at), 'MMM d, yyyy')}</span>
                   {event.creator && <span><Icon name="admins" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> By {event.creator.name}</span>}
                   <span><Icon name="scores" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> {rounds.length} rounds</span>
-                  <span><Icon name="players" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> {totalPlayers} players</span>
+                  <span><Icon name="players" size={12} style={{ verticalAlign: 'middle', marginRight: 4 }} /> {totalPlayers} participants</span>
                 </div>
               </div>
               <div className="col" style={{ gap: 10, alignItems: 'flex-end' }}>
@@ -482,7 +482,7 @@ export function EventDetailClient({
                 className={`tab ${tab === t ? 'active' : ''}`}
                 onClick={() => setTab(t)}
               >
-                {t.charAt(0).toUpperCase() + t.slice(1)}
+                {t === 'players' ? 'Participants' : t.charAt(0).toUpperCase() + t.slice(1)}
                 {t === 'players' && (
                   <span className="badge" style={{ marginLeft: 8, padding: '1px 7px', fontSize: 10 }}>{totalPlayers}</span>
                 )}
@@ -529,7 +529,7 @@ export function EventDetailClient({
                   <h4 style={{ margin: '0 0 12px', fontSize: 14, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Event Stats</h4>
                   <div className="col" style={{ gap: 8 }}>
                     {[
-                      { label: 'Total Players', value: totalPlayers },
+                      { label: 'Total Participants', value: totalPlayers },
                       { label: 'Total Rounds', value: rounds.length },
                       { label: 'Active Rounds', value: rounds.filter(r => r.is_enabled).length },
                       { label: 'Highest Score', value: eventStats?.highestScore ?? '—' },
@@ -573,7 +573,7 @@ export function EventDetailClient({
                     <div>
                       <h4 style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 700, color: 'var(--text-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Voting API</h4>
                       <p style={{ margin: '0 0 14px', fontSize: 12.5, color: 'var(--text-3)' }}>
-                        Allow an external system to push vote counts per player. Score = vote count × criterion max score.
+                        Allow an external system to push vote counts per participant. Score = vote count × criterion max score.
                       </p>
                       <div className="col" style={{ gap: 14 }}>
 
@@ -585,16 +585,16 @@ export function EventDetailClient({
                         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
                           <div>
                             <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-2)', marginBottom: 6, display: 'block' }}>
-                              Player identifier field
+                              Participant identifier field
                             </label>
                             <select className="input" value={apiIgnField} onChange={e => setApiIgnField(e.target.value)}>
                               {fieldDefs.map(f => (
                                 <option key={f.id} value={f.field_name}>{f.field_name}</option>
                               ))}
-                              {fieldDefs.length === 0 && <option value="IGN">IGN</option>}
+                              {fieldDefs.length === 0 && <option value="Display Name">Display Name</option>}
                             </select>
                             <span style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4, display: 'block' }}>
-                              Field used to look up players
+                              Field used to look up participants
                             </span>
                           </div>
 
@@ -645,7 +645,7 @@ export function EventDetailClient({
                               Endpoint
                             </div>
                             <code style={{ fontSize: 12, color: 'var(--text-1)', wordBreak: 'break-all' }}>
-                              POST {process.env.NEXT_PUBLIC_APP_URL}/api/external/scores
+                              POST {typeof window === 'undefined' ? '' : window.location.origin}/api/external/scores
                             </code>
                             <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4 }}>
                               Header: <code style={{ fontSize: 11 }}>X-API-Key: {'<EXTERNAL_API_KEY>'}</code>
@@ -738,7 +738,7 @@ export function EventDetailClient({
                 <div className="bb-search" style={{ flex: 1, minWidth: 200 }}>
                   <Icon name="search" size={16} />
                   <input
-                    placeholder="Search players…"
+                    placeholder="Search participants…"
                     value={playerSearch}
                     onChange={e => setPlayerSearch(e.target.value)}
                   />
@@ -747,7 +747,7 @@ export function EventDetailClient({
                   <Icon name="upload" size={14} /> Bulk Upload
                 </button>
                 <button className="btn primary" onClick={() => setShowAddPlayer(true)}>
-                  <Icon name="plus" size={14} /> Add Player
+                  <Icon name="plus" size={14} /> Add Participant
                 </button>
               </div>
 
@@ -769,7 +769,7 @@ export function EventDetailClient({
                       {players.length === 0 ? (
                         <tr>
                           <td colSpan={fieldDefs.filter(f => f.show_in_table).length + 4} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
-                            {playerSearch ? 'No players match your search.' : 'No players yet. Add the first one!'}
+                            {playerSearch ? 'No participants match your search.' : 'No participants yet. Add the first one!'}
                           </td>
                         </tr>
                       ) : players.map((p, i) => (
@@ -857,7 +857,7 @@ export function EventDetailClient({
               { label: 'Highest Score', value: eventStats?.highestScore ?? '—', color: 'var(--gold)' },
               { label: 'Average Score', value: eventStats?.avgScore ?? '—', color: 'var(--sky)' },
               { label: 'Active Rounds', value: rounds.filter(r => r.is_enabled).length, color: 'var(--voxel)' },
-              { label: 'Total Players', value: totalPlayers, color: 'var(--coral)' },
+              { label: 'Total Participants', value: totalPlayers, color: 'var(--coral)' },
             ].map(s => (
               <div key={s.label} className="row" style={{ justifyContent: 'space-between' }}>
                 <span style={{ fontSize: 12.5, color: 'var(--text-3)' }}>{s.label}</span>
@@ -872,12 +872,12 @@ export function EventDetailClient({
       <SlideOver
         open={showAddPlayer}
         onClose={() => setShowAddPlayer(false)}
-        title="Add Player"
+        title="Add Participant"
         footer={
           <>
             <button className="btn ghost" onClick={() => setShowAddPlayer(false)}>Cancel</button>
             <button className="btn primary" onClick={handleAddPlayer} disabled={addLoading}>
-              {addLoading ? 'Adding…' : 'Add Player'}
+              {addLoading ? 'Adding…' : 'Add Participant'}
             </button>
           </>
         }
@@ -903,7 +903,7 @@ export function EventDetailClient({
       <SlideOver
         open={!!editPlayer}
         onClose={() => setEditPlayer(null)}
-        title="Edit Player"
+        title="Edit Participant"
         footer={
           <>
             <button className="btn ghost" onClick={() => setEditPlayer(null)}>Cancel</button>
@@ -930,7 +930,7 @@ export function EventDetailClient({
       <Modal
         open={showBulkUpload}
         onClose={() => setShowBulkUpload(false)}
-        title="Bulk Upload Players"
+        title="Bulk Upload Participants"
         footer={
           <>
             <button className="btn ghost" onClick={() => setShowBulkUpload(false)}>Cancel</button>
@@ -954,7 +954,7 @@ export function EventDetailClient({
             />
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-3)', padding: '8px 12px', background: 'var(--surface-soft)', borderRadius: 8 }}>
-            Download the template, fill in your player data, then upload.
+            Download the template, fill in your participant data, then upload.
           </div>
         </div>
       </Modal>
@@ -964,9 +964,9 @@ export function EventDetailClient({
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDeletePlayer}
-        title="Delete Player"
-        message={`Are you sure you want to delete this player? This will permanently remove their scores.`}
-        confirmLabel="Delete Player"
+        title="Delete Participant"
+        message={`Are you sure you want to delete this participant? This will permanently remove their scores.`}
+        confirmLabel="Delete Participant"
         danger
       />
 
@@ -976,7 +976,7 @@ export function EventDetailClient({
         onClose={() => setShowDeleteEvent(false)}
         onConfirm={handleDeleteEvent}
         title="Delete Event"
-        message={`Are you sure you want to permanently delete "${event.name}"? This will remove all rounds, players, and scores for this event. This action cannot be undone.`}
+        message={`Are you sure you want to permanently delete "${event.name}"? This will remove all rounds, participants, and scores for this event. This action cannot be undone.`}
         confirmLabel={deletingEvent ? 'Deleting…' : 'Delete Event'}
         danger
       />
@@ -1121,7 +1121,7 @@ function ScoreTabContent({
               <thead>
                 <tr>
                   <th style={{ width: 60 }}>Rank</th>
-                  <th>Player</th>
+                  <th>Participant</th>
                   {criteria.map(c => (
                     <th key={c.id} style={{ textAlign: 'center' }}>
                       {c.name}<br />

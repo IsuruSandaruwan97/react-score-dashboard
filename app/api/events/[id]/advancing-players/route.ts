@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 
 export async function GET(
   request: NextRequest,
@@ -9,16 +8,15 @@ export async function GET(
 ) {
   try {
     const { id: eventId } = await params
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const fromRoundId = request.nextUrl.searchParams.get('fromRoundId')
     if (!fromRoundId) return NextResponse.json({ error: 'fromRoundId required' }, { status: 400 })
 
-    const supabase = createServiceClient()
+    const db = getDb()
 
-    const { data: event } = await supabase
+    const { data: event } = await db
       .from('events')
       .select('connected_rounds_advance_count')
       .eq('id', eventId)
@@ -29,7 +27,7 @@ export async function GET(
       return NextResponse.json({ advancing: [] })
     }
 
-    const { data, error } = await supabase.rpc('get_advancing_players', {
+    const { data, error } = await db.rpc('get_advancing_players', {
       p_round_id: fromRoundId,
       p_advance_count: advanceCount,
     })

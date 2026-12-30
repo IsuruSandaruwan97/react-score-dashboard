@@ -1,20 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { APP_URL } from '@/lib/auth'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction, getIpFromRequest } from '@/lib/audit'
 import { sendInviteEmail } from '@/lib/email'
 
 export async function GET(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: currentAdmin } = await supabase
+    const db = getDb()
+    const { data: currentAdmin } = await db
       .from('user')
       .select('id, name, role')
       .eq('id', session.user.id)
@@ -30,14 +29,14 @@ export async function GET(request: NextRequest) {
     const from = (page - 1) * pageSize
     const to = from + pageSize - 1
 
-    let listQuery = supabase
+    let listQuery = db
       .from('user')
       .select('*', { count: 'exact' })
       .order('createdAt', { ascending: false })
       .range(from, to)
 
     if (search) {
-      listQuery = listQuery.or(`name.ilike.%${search}%,email.ilike.%${search}%`)
+      listQuery = listQuery.search(['name', 'email'], search)
     }
 
     const [
@@ -48,10 +47,10 @@ export async function GET(request: NextRequest) {
       { data: pendingInvites, error: inviteError },
     ] = await Promise.all([
       listQuery,
-      supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
-      supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', false),
-      supabase.from('user').select('*').order('last_active_at', { ascending: false }).limit(5),
-      supabase
+      db.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
+      db.from('user').select('*', { count: 'exact', head: true }).eq('is_active', false),
+      db.from('user').select('*').order('last_active_at', { ascending: false }).limit(5),
+      db
         .from('admin_invites')
         .select('*')
         .is('accepted_at', null)
@@ -82,14 +81,13 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: currentAdmin } = await supabase
+    const db = getDb()
+    const { data: currentAdmin } = await db
       .from('user')
       .select('id, name, role')
       .eq('id', session.user.id)
@@ -113,7 +111,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Check if email is already registered
-    const { data: existingUser } = await supabase
+    const { data: existingUser } = await db
       .from('user')
       .select('id')
       .eq('email', email.trim().toLowerCase())
@@ -124,9 +122,9 @@ export async function POST(request: NextRequest) {
     }
 
     // Delete any prior invites for this email (expired or pending) and create a fresh one
-    await supabase.from('admin_invites').delete().eq('email', email.trim().toLowerCase())
+    await db.from('admin_invites').delete().eq('email', email.trim().toLowerCase())
 
-    const { data: invite, error: insertError } = await supabase
+    const { data: invite, error: insertError } = await db
       .from('admin_invites')
       .insert({
         email: email.trim().toLowerCase(),
@@ -142,10 +140,10 @@ export async function POST(request: NextRequest) {
       throw new Error(insertError?.message ?? 'Failed to create invite')
     }
 
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000'
+    const appUrl = APP_URL
     const joinUrl = `${appUrl}/join?token=${invite.token}`
 
-    const { data: siteConfigRow } = await supabase
+    const { data: siteConfigRow } = await db
       .from('site_config')
       .select('site_name')
       .limit(1)
@@ -161,7 +159,7 @@ export async function POST(request: NextRequest) {
     })
 
     await logAction({
-      supabase,
+      db,
       admin: currentAdmin,
       action: 'CREATE',
       targetType: 'invite',

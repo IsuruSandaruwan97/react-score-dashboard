@@ -1,30 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction, getIpFromRequest } from '@/lib/audit'
 
 async function getCurrentAdmin() {
-  const reqHeaders = await headers()
-  const session = await auth.api.getSession({ headers: reqHeaders })
+  const session = await getActiveSession()
   if (!session?.user) return null
 
-  const supabase = createServiceClient()
-  const { data: admin } = await supabase
+  const db = getDb()
+  const { data: admin } = await db
     .from('user')
     .select('id, name, role, is_active')
     .eq('id', session.user.id)
     .single()
 
   if (!admin || !admin.is_active) return null
-  return { admin, supabase }
+  return { admin, db }
 }
 
 export async function GET(request: NextRequest) {
   try {
     const current = await getCurrentAdmin()
     if (!current) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    const { supabase } = current
+    const { db } = current
 
     const page = Math.max(parseInt(request.nextUrl.searchParams.get('page') ?? '1', 10) || 1, 1)
     const pageSize = Math.max(parseInt(request.nextUrl.searchParams.get('pageSize') ?? '20', 10) || 20, 1)
@@ -39,7 +37,7 @@ export async function GET(request: NextRequest) {
 
     if (search && eventId) {
       // JSONB cast ilike is unsupported in PostgREST; fetch all for event and filter in memory
-      const baseQuery = supabase
+      const baseQuery = db
         .from('players')
         .select('id, field_values, added_by, event_id, created_at')
         .eq('event_id', eventId)
@@ -53,7 +51,7 @@ export async function GET(request: NextRequest) {
       count = filtered.length
       rows = filtered.slice(from, to + 1) as typeof rows
     } else {
-      let query = supabase
+      let query = db
         .from('players')
         .select('id, field_values, added_by, event_id, created_at', { count: 'exact' })
         .order('created_at', { ascending: false })
@@ -70,10 +68,10 @@ export async function GET(request: NextRequest) {
 
     const [eventsRes, addersRes] = await Promise.all([
       eventIds.length > 0
-        ? supabase.from('events').select('id, name').in('id', eventIds)
+        ? db.from('events').select('id, name').in('id', eventIds)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string }>, error: null }),
       adderIds.length > 0
-        ? supabase.from('user').select('id, name').in('id', adderIds)
+        ? db.from('user').select('id, name').in('id', adderIds)
         : Promise.resolve({ data: [] as Array<{ id: string; name: string }>, error: null }),
     ])
     if (eventsRes.error) throw new Error(eventsRes.error.message)
@@ -92,8 +90,8 @@ export async function GET(request: NextRequest) {
     }
 
     const [{ count: statsTotal }, { data: allPlayers }] = await Promise.all([
-      supabase.from('players').select('*', { count: 'exact', head: true }),
-      supabase.from('players').select('event_id'),
+      db.from('players').select('*', { count: 'exact', head: true }),
+      db.from('players').select('event_id'),
     ])
 
     const perEventCounts: Record<string, number> = {}
@@ -117,7 +115,7 @@ export async function POST(request: NextRequest) {
   try {
     const current = await getCurrentAdmin()
     if (!current) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    const { supabase, admin } = current
+    const { db, admin } = current
 
     const body = await request.json()
 
@@ -130,12 +128,12 @@ export async function POST(request: NextRequest) {
       }
       let count = 0
       for (const p of players) {
-        const { error } = await supabase.from('players').insert({
+        const { error } = await db.from('players').insert({
           event_id: eventId, field_values: p.fieldValues, added_by: admin.id,
         })
         if (!error) count++
       }
-      await logAction({ supabase, admin, action: 'UPLOAD', targetType: 'players', details: `Bulk uploaded ${count} players to event: ${eventName}`, ipAddress: getIpFromRequest(request) })
+      await logAction({ db, admin, action: 'UPLOAD', targetType: 'players', details: `Bulk uploaded ${count} participants to event: ${eventName}`, ipAddress: getIpFromRequest(request) })
       return NextResponse.json({ count })
     }
 
@@ -145,12 +143,12 @@ export async function POST(request: NextRequest) {
       fieldValues: Record<string, string | number>
       eventName: string
     }
-    const { error } = await supabase.from('players').insert({
+    const { error } = await db.from('players').insert({
       event_id: eventId, field_values: fieldValues, added_by: admin.id,
     })
     if (error) throw new Error(error.message)
 
-    await logAction({ supabase, admin, action: 'CREATE', targetType: 'player', details: `Added player to event: ${eventName}`, ipAddress: getIpFromRequest(request) })
+    await logAction({ db, admin, action: 'CREATE', targetType: 'player', details: `Added participant to event: ${eventName}`, ipAddress: getIpFromRequest(request) })
     return NextResponse.json({ ok: true })
   } catch (err) {
     console.error('POST /api/players:', err)

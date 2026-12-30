@@ -1,20 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction } from '@/lib/audit'
 import type { AuditAction } from '@/types'
 
 export async function GET(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user')
       .select('id, name, role, is_active')
       .eq('id', session.user.id)
@@ -35,12 +33,12 @@ export async function GET(request: NextRequest) {
     const from = (page - 1) * pageSize
     const to = from + pageSize - 1
 
-    let query = supabase
+    let query = db
       .from('audit_logs')
       .select('*', { count: 'exact' })
 
     if (admin.role !== 'super_admin') query = query.eq('admin_id', admin.id)
-    if (search) query = query.or(`details.ilike.%${search}%,admin_name.ilike.%${search}%`)
+    if (search) query = query.search(['details', 'admin_name'], search)
     if (action) query = query.eq('action', action)
     if (role) query = query.eq('admin_role', role)
     if (startDate) query = query.gte('created_at', new Date(startDate).toISOString())
@@ -64,9 +62,9 @@ export async function GET(request: NextRequest) {
     weekStartDate.setHours(0, 0, 0, 0)
     const weekStart = weekStartDate.toISOString()
 
-    let todayQuery = supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', todayStart)
-    let weekQuery = supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', weekStart)
-    let actionsQuery = supabase.from('audit_logs').select('action')
+    let todayQuery = db.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', todayStart)
+    let weekQuery = db.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', weekStart)
+    let actionsQuery = db.from('audit_logs').select('action')
     if (admin.role !== 'super_admin') {
       todayQuery = todayQuery.eq('admin_id', admin.id)
       weekQuery = weekQuery.eq('admin_id', admin.id)
@@ -99,14 +97,13 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user')
       .select('id, name, role')
       .eq('id', session.user.id)
@@ -130,7 +127,7 @@ export async function POST(request: NextRequest) {
       'unknown'
 
     await logAction({
-      supabase,
+      db,
       admin,
       action,
       targetType,

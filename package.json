@@ -7,15 +7,10 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs",
-    "db:auth": "node --env-file=.env.local scripts/migrate-auth.mjs",
-    "db:seed-admin": "node --env-file=.env.local scripts/seed-superadmin.mjs",
-    "db:sync-admins": "node --env-file=.env.local scripts/sync-admins-to-auth.mjs"
+    "db:migrate": "node --env-file=.env.local scripts/migrate.mjs"
   },
   "dependencies": {
     "@better-auth/kysely-adapter": "^1.6.11",
-    "@supabase/ssr": "^0.10.3",
-    "@supabase/supabase-js": "^2.106.0",
     "better-auth": "^1.6.11",
     "date-fns": "^4.2.1",
     "kysely": "^0.29.2",
@@ -37,5 +32,6 @@
     "eslint-config-next": "16.2.6",
     "tailwindcss": "^4",
     "typescript": "^5"
-  }
+  },
+  "packageManager": "pnpm@12.31.0"
 }

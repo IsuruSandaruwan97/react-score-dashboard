@@ -364,7 +364,7 @@ export function AdminsClient({
             <label>Full Name <span className="req">*</span></label>
             <input
               className={`input${addErrors.name ? ' invalid' : ''}`}
-              placeholder="e.g. John Perera"
+              placeholder="e.g. Emma Wilson"
               value={addName}
               onChange={e => setAddName(e.target.value)}
             />

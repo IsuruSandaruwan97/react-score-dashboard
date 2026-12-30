@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useCallback, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
+import { createChannel, type RealtimeChannel } from '@/lib/realtime/client'
 import { updateGlobalIsEditing } from './useGlobalPresence'
 import type { ScorePresenceState, LockedCellsMap, Admin, ScorePresenceCursor } from '@/types'
 
@@ -18,9 +18,9 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
   const [onlineAdmins, setOnlineAdmins] = useState<ScorePresenceState[]>([])
   const [remoteCursors, setRemoteCursors] = useState<ScorePresenceCursor[]>([])
 
-  const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
-  const locksChannelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
-  const cursorChannelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
+  const channelRef = useRef<RealtimeChannel | null>(null)
+  const locksChannelRef = useRef<RealtimeChannel | null>(null)
+  const cursorChannelRef = useRef<RealtimeChannel | null>(null)
   const currentEditingRef = useRef<{ playerId: string; criterionId: string } | null>(null)
   const cursorRef = useRef<{ x: number; y: number } | null>(null)
   const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -42,16 +42,15 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
   // ── Score-editing presence channel ────────────────────────────────────────
   // Used for: online admins list + detecting disconnects to release stale locks
   useEffect(() => {
-    const supabase = createClient()
-    const channel = supabase.channel(`presence:scores:${eventId}:${roundId}`)
+    const channel = createChannel(`presence:scores:${eventId}:${roundId}`)
     channelRef.current = channel
 
     channel
-      .on('presence', { event: 'sync' }, () => {
+      .onPresenceSync(() => {
         const state = channel.presenceState<ScorePresenceState>()
         setOnlineAdmins(Object.values(state).flat())
       })
-      .on('presence', { event: 'leave' }, ({ leftPresences }) => {
+      .onPresenceLeave(({ leftPresences }) => {
         // When another admin disconnects, remove any lock they were holding
         for (const p of leftPresences as unknown as ScorePresenceState[]) {
           if (p.admin_id === currentAdmin.id) continue
@@ -64,7 +63,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
           }
         }
       })
-      .subscribe(async (status) => {
+      .subscribe((status) => {
         if (status === 'SUBSCRIBED') trackPresence()
       })
 
@@ -78,7 +77,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload)
       channel.untrack()
-      supabase.removeChannel(channel)
+      channel.unsubscribe()
       channelRef.current = null
     }
   }, [eventId, roundId, trackPresence, currentAdmin.id])
@@ -86,14 +85,11 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
   // ── Broadcast-based lock channel ──────────────────────────────────────────
   // Instant (~30ms) lock/unlock events. DB is for persistence only (new joiners).
   useEffect(() => {
-    const supabase = createClient()
-    const channel = supabase.channel(`locks:${eventId}:${roundId}`, {
-      config: { broadcast: { self: false, ack: false } },
-    })
+    const channel = createChannel(`locks:${eventId}:${roundId}`)
     locksChannelRef.current = channel
 
     channel
-      .on('broadcast', { event: 'lock_acquire' }, ({ payload }) => {
+      .onBroadcast('lock_acquire', ({ payload }) => {
         const { admin_id, admin_name, player_id, criterion_id } = payload as {
           admin_id: string; admin_name: string; player_id: string; criterion_id: string
         }
@@ -101,7 +97,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
         locksRef.current = { ...locksRef.current, [`${player_id}:${criterion_id}`]: admin_name }
         setLockedCells({ ...locksRef.current })
       })
-      .on('broadcast', { event: 'lock_release' }, ({ payload }) => {
+      .onBroadcast('lock_release', ({ payload }) => {
         const { player_id, criterion_id } = payload as { player_id: string; criterion_id: string }
         const next = { ...locksRef.current }
         delete next[`${player_id}:${criterion_id}`]
@@ -111,7 +107,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
       .subscribe()
 
     return () => {
-      supabase.removeChannel(channel)
+      channel.unsubscribe()
       locksChannelRef.current = null
     }
   }, [eventId, roundId, currentAdmin.id])
@@ -154,14 +150,11 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
       setRemoteCursors([])
       return
     }
-    const supabase = createClient()
-    const channel = supabase.channel(`cursors:${eventId}`, {
-      config: { broadcast: { self: false, ack: false } },
-    })
+    const channel = createChannel(`cursors:${eventId}`)
     cursorChannelRef.current = channel
 
     channel
-      .on('broadcast', { event: 'cursor_move' }, ({ payload }) => {
+      .onBroadcast('cursor_move', ({ payload }) => {
         const { admin_id, admin_name, x, y } = payload as {
           admin_id: string; admin_name: string; x: number; y: number
         }
@@ -182,7 +175,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
           { admin_id, admin_name, cursor_x: x, cursor_y: y },
         ])
       })
-      .on('broadcast', { event: 'cursor_leave' }, ({ payload }) => {
+      .onBroadcast('cursor_leave', ({ payload }) => {
         const { admin_id } = payload as { admin_id: string }
         if (!admin_id) return
         const t = cursorTimeoutsRef.current.get(admin_id)
@@ -193,7 +186,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
       .subscribe()
 
     return () => {
-      supabase.removeChannel(channel)
+      channel.unsubscribe()
       cursorChannelRef.current = null
       setRemoteCursors([])
       for (const t of cursorTimeoutsRef.current.values()) clearTimeout(t)
@@ -207,11 +200,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
     trackPresence()
     updateGlobalIsEditing(true)
     // Instant broadcast so other admins see the lock in ~30ms
-    locksChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'lock_acquire',
-      payload: { admin_id: currentAdmin.id, admin_name: currentAdmin.name, player_id: playerId, criterion_id: criterionId },
-    })
+    locksChannelRef.current?.send('lock_acquire', { admin_id: currentAdmin.id, admin_name: currentAdmin.name, player_id: playerId, criterion_id: criterionId })
     // Persist to DB for admins who join later
     fetch('/api/score-locks', {
       method: 'POST',
@@ -227,11 +216,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
     updateGlobalIsEditing(false)
     if (!editing) return
     // Instant broadcast so other admins see the unlock in ~30ms
-    locksChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'lock_release',
-      payload: { player_id: editing.playerId, criterion_id: editing.criterionId },
-    })
+    locksChannelRef.current?.send('lock_release', { player_id: editing.playerId, criterion_id: editing.criterionId })
     // Remove from DB
     fetch('/api/score-locks', {
       method: 'DELETE',
@@ -248,11 +233,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
       cursorTimerRef.current = null
       const pos = cursorRef.current
       if (!pos) return
-      cursorChannelRef.current?.send({
-        type: 'broadcast',
-        event: 'cursor_move',
-        payload: { admin_id: currentAdmin.id, admin_name: currentAdmin.name, x: pos.x, y: pos.y },
-      })
+      cursorChannelRef.current?.send('cursor_move', { admin_id: currentAdmin.id, admin_name: currentAdmin.name, x: pos.x, y: pos.y })
     }, 30)
   }, [cursorTrackingEnabled, currentAdmin.id, currentAdmin.name])
 
@@ -263,11 +244,7 @@ export function usePresence({ eventId, roundId, criterionIds, currentAdmin, curs
       cursorTimerRef.current = null
     }
     if (!cursorTrackingEnabled) return
-    cursorChannelRef.current?.send({
-      type: 'broadcast',
-      event: 'cursor_leave',
-      payload: { admin_id: currentAdmin.id },
-    })
+    cursorChannelRef.current?.send('cursor_leave', { admin_id: currentAdmin.id })
   }, [cursorTrackingEnabled, currentAdmin.id])
 
   return { lockedCells, setEditing, clearEditing, onlineAdmins, remoteCursors, updateCursor, clearCursor }

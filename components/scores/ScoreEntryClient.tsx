@@ -181,12 +181,12 @@ export function ScoreEntryClient({
         cache: "no-store",
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? "Failed to load players");
+      if (!res.ok) throw new Error(json.error ?? "Failed to load participants");
       setPlayers((json.players ?? []) as PlayerRow[]);
       setTotal((json.total ?? 0) as number);
     } catch (err) {
       toast(
-        err instanceof Error ? err.message : "Failed to load players",
+        err instanceof Error ? err.message : "Failed to load participants",
         "error",
       );
       setPlayers([]);
@@ -351,7 +351,14 @@ export function ScoreEntryClient({
     if (saveTimer.current) clearTimeout(saveTimer.current);
 
     const scoreValue = score ?? 0;
-    await updateScore(playerId, criterionId, scoreValue, admin.id);
+    try {
+      await updateScore(playerId, criterionId, scoreValue, admin.id);
+    } catch (err) {
+      // The cell keeps its previous value.
+      toast(err instanceof Error ? err.message : "Failed to save score", "error");
+      setSavingState("saved");
+      return;
+    }
 
     const player = players.find((p) => p.id === playerId);
     const playerLabel = player
@@ -366,7 +373,7 @@ export function ScoreEntryClient({
       body: JSON.stringify({
         action: "UPDATE",
         targetType: "score",
-        details: `Updated score for player ${playerLabel}, criterion ${criterionLabel}: ${scoreValue}`,
+        details: `Updated score for participant ${playerLabel}, criterion ${criterionLabel}: ${scoreValue}`,
       }),
     });
 
@@ -472,7 +479,7 @@ export function ScoreEntryClient({
         body: JSON.stringify({
           action: "UPDATE",
           targetType: "score",
-          details: `Updated judge scores for player ${playerLabel}, criterion ${judgeModal.criterionName}`,
+          details: `Updated judge scores for participant ${playerLabel}, criterion ${judgeModal.criterionName}`,
         }),
       });
 
@@ -729,7 +736,7 @@ export function ScoreEntryClient({
                   <input
                     className="input"
                     type="text"
-                    placeholder="Search players…"
+                    placeholder="Search participants…"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
                     style={{ paddingLeft: 34 }}
@@ -781,14 +788,14 @@ export function ScoreEntryClient({
                     style={{ color: "var(--text-3)", marginBottom: 12 }}
                   />
                   <h3 style={{ margin: "0 0 6px" }}>
-                    {debouncedSearch ? "No results" : "No players yet"}
+                    {debouncedSearch ? "No results" : "No participants yet"}
                   </h3>
                   <p
                     style={{ margin: 0, color: "var(--text-3)", fontSize: 13 }}
                   >
                     {debouncedSearch
                       ? "Try a different search term."
-                      : "Add players from the event detail page."}
+                      : "Add participants from the event detail page."}
                   </p>
                 </div>
               ) : (
@@ -839,7 +846,7 @@ export function ScoreEntryClient({
                                 ? visibleFields.map((f) => (
                                     <th key={f.field_name}>{f.field_name}</th>
                                   ))
-                                : <th>Player</th>}
+                                : <th>Participant</th>}
                               {prevRounds.map((r) => (
                                 <th
                                   key={r.id}
@@ -1576,7 +1583,7 @@ export function ScoreEntryClient({
                 </div>
                 <div className="row" style={{ gap: 6 }}>
                   <Icon name="info" size={13} />
-                  <span>Tied players at the cutoff all advance</span>
+                  <span>Tied participants at the cutoff all advance</span>
                 </div>
                 <div className="row" style={{ gap: 6 }}>
                   <Icon name="trophy" size={13} />

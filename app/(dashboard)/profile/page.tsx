@@ -1,12 +1,12 @@
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { requireCurrentAdmin } from '@/lib/auth/server'
 import { ProfileClient } from '@/components/profile/ProfileClient'
 
 export default async function ProfilePage() {
   const admin = await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
-  const { data: loginHistory } = await supabase
+  const { data: loginHistory } = await db
     .from('audit_logs')
     .select('*')
     .eq('action', 'LOGIN')

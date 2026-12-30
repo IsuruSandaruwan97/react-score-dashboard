@@ -27,10 +27,10 @@ export function LoginClient({ siteConfig, stats }: Props) {
   const logoChar = siteConfig?.logo_char ?? "B";
   const logoUrl = siteConfig?.logo_url ?? null;
   const headline =
-    siteConfig?.login_headline ?? "Score every block.\nCrown every champion.";
+    siteConfig?.login_headline ?? "Score every round.\nCrown every champion.";
   const subtext =
     siteConfig?.login_subtext ??
-    "The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records.";
+    "The command center for your competitions. Multi-round scoring, real-time leaderboards, and audit-ready event records.";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -117,11 +117,11 @@ export function LoginClient({ siteConfig, stats }: Props) {
               </div>
               <div>
                 <b>{stats.players.toLocaleString()}</b>
-                <span>Players scored</span>
+                <span>Participants scored</span>
               </div>
               <div>
                 <b>{stats.admins.toLocaleString()}</b>
-                <span>Server admins</span>
+                <span>Active admins</span>
               </div>
             </div>
           </div>

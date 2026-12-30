@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction, getIpFromRequest } from '@/lib/audit'
 
 export async function PATCH(
@@ -10,12 +9,11 @@ export async function PATCH(
 ) {
   try {
     const { id: eventId } = await params
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user')
       .select('id, name, role, is_active')
       .eq('id', session.user.id)
@@ -32,11 +30,11 @@ export async function PATCH(
       external_api_criterion_id: string | null
     }
 
-    const { error } = await supabase
+    const { error } = await db
       .from('events')
       .update({
         external_api_enabled: Boolean(body.external_api_enabled),
-        external_api_ign_field: body.external_api_ign_field?.trim() || 'IGN',
+        external_api_ign_field: body.external_api_ign_field?.trim() || 'Display Name',
         external_api_round_id: body.external_api_round_id || null,
         external_api_criterion_id: body.external_api_criterion_id || null,
       })
@@ -45,7 +43,7 @@ export async function PATCH(
     if (error) throw new Error(error.message)
 
     await logAction({
-      supabase,
+      db,
       admin,
       action: 'UPDATE',
       targetType: 'event',

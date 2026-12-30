@@ -3,7 +3,7 @@ import { format } from 'date-fns'
 import { OnlineAdminsList, OnlineAdminsStat } from '@/components/dashboard/OnlineAdminsStat'
 import { Icon } from '@/components/ui/icons'
 import { requireCurrentAdmin } from '@/lib/auth/server'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 
 const AVATAR_COLORS = ['coral', 'voxel', 'gold', 'sky', 'plum']
 
@@ -27,9 +27,10 @@ function relationCount(value: unknown): number {
 
 export default async function DashboardPage() {
   await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
   type FeaturedRaw = DashboardEvent & {
+    field_defs: { field_name: string; is_primary: boolean }[]
     top_players: { id: string; field_values: Record<string, string>; scores: { score: number | null }[] | null }[]
   }
 
@@ -40,18 +41,18 @@ export default async function DashboardPage() {
     { data: eventsRaw },
     { data: featuredRaw },
   ] = await Promise.all([
-    supabase.from('events').select('*', { count: 'exact', head: true }),
-    supabase.from('events').select('*', { count: 'exact', head: true }).eq('is_enabled', true),
-    supabase.from('players').select('*', { count: 'exact', head: true }),
-    supabase
+    db.from('events').select('*', { count: 'exact', head: true }),
+    db.from('events').select('*', { count: 'exact', head: true }).eq('is_enabled', true),
+    db.from('players').select('*', { count: 'exact', head: true }),
+    db
       .from('events')
       .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds!event_id(count), players:players(count)')
       .order('created_at', { ascending: false })
       .limit(6),
     // Embed top_players in the featured event query to eliminate the sequential waterfall
-    supabase
+    db
       .from('events')
-      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds!event_id(count), players:players(count), top_players:players(id, field_values, scores(score))')
+      .select('id, name, banner_color, is_enabled, created_at, description, rounds:rounds!event_id(count), players:players(count), field_defs:player_field_definitions(field_name, is_primary), top_players:players(id, field_values, scores(score))')
       .eq('is_enabled', true)
       .order('created_at', { ascending: false })
       .limit(1),
@@ -62,10 +63,11 @@ export default async function DashboardPage() {
   const quickEvents = events.filter((event) => event.id !== featuredEvent?.id).slice(0, 3)
   const recentEvents = events.slice(0, 4)
 
+  const primaryField = featuredEvent?.field_defs.find((field) => field.is_primary)?.field_name ?? ''
   const topPlayers = ((featuredEvent?.top_players ?? []) as FeaturedRaw['top_players'])
     .map((player) => ({
       id: player.id,
-      ign: player.field_values?.IGN || player.field_values?.ign || 'Unknown',
+      ign: player.field_values?.[primaryField] || 'Unknown',
       total: (player.scores ?? []).reduce((sum, score) => sum + (score.score ?? 0), 0),
       rank: 0,
     }))
@@ -93,7 +95,7 @@ export default async function DashboardPage() {
           </div>
         </div>
         <div className="stat">
-          <div className="lbl">Total Players</div>
+          <div className="lbl">Total Participants</div>
           <div className="val">{totalPlayers ?? 0}</div>
           <div className="sub">Across all events</div>
           <div className="ico">
@@ -130,8 +132,8 @@ export default async function DashboardPage() {
                     <Icon name="flame" size={12} /> Featured
                   </span>
                   <span className="featured-chip">
-                    <span style={{ width: 14, height: 14, borderRadius: 4, background: '#2d1518', display: 'grid', placeItems: 'center', color: 'white', fontSize: 8, fontWeight: 900 }}>M</span>
-                    Minecraft Java
+                    <Icon name="trophy" size={12} />
+                    Multi-Round
                   </span>
                   <span className="featured-chip">
                     <span style={{ width: 14, height: 14, borderRadius: 4, background: '#1a1a2e', display: 'grid', placeItems: 'center', color: 'var(--voxel)', fontSize: 9, fontWeight: 900 }}>{'</>'}</span>
@@ -142,12 +144,12 @@ export default async function DashboardPage() {
                 <p>{featuredEvent.description || 'Multi-round scoring event with live leaderboards and real-time updates.'}</p>
                 <div className="row featured-cta-row" style={{ gap: 12, alignItems: 'center' }}>
                   <div className="featured-reviewers">
-                    <div className="avatar coral">KS</div>
-                    <div className="avatar voxel">EQ</div>
-                    <div className="avatar gold">RR</div>
+                    {topPlayers.slice(0, 3).map((player, index) => (
+                      <div key={player.id} className={`avatar ${AVATAR_COLORS[index]}`}>{player.ign.slice(0, 2).toUpperCase()}</div>
+                    ))}
                   </div>
                   <button className="btn featured-meta-btn" style={{ background: 'white', color: 'var(--coral)', borderColor: 'transparent', whiteSpace: 'nowrap' }}>
-                    <Icon name="star" size={14} /> {relationCount(featuredEvent.players)} Players - {relationCount(featuredEvent.rounds)} Rounds
+                    <Icon name="star" size={14} /> {relationCount(featuredEvent.players)} Participants - {relationCount(featuredEvent.rounds)} Rounds
                   </button>
                   <div className="spacer" />
                   <Link href={`/events/${featuredEvent.id}`} className="btn primary" style={{ background: 'white', color: 'var(--coral)', whiteSpace: 'nowrap' }}>
@@ -174,7 +176,7 @@ export default async function DashboardPage() {
                     <tr>
                       <th>Event Name</th>
                       <th style={{ width: 80 }}>Rounds</th>
-                      <th style={{ width: 90 }}>Players</th>
+                      <th style={{ width: 90 }}>Participants</th>
                       <th style={{ width: 110 }}>Status</th>
                       <th style={{ width: 80 }} />
                     </tr>
@@ -222,7 +224,7 @@ export default async function DashboardPage() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontWeight: 700, fontSize: 14 }}>{event.name}</div>
                     <div className="muted" style={{ fontSize: 12, marginTop: 2 }}>
-                      {relationCount(event.rounds)} rounds - {relationCount(event.players)} players - {event.is_enabled ? 'Active' : 'Disabled'}
+                      {relationCount(event.rounds)} rounds - {relationCount(event.players)} participants - {event.is_enabled ? 'Active' : 'Disabled'}
                     </div>
                   </div>
                   <Icon name="chevR" size={18} />
@@ -238,7 +240,7 @@ export default async function DashboardPage() {
 
           <div className="bb-card">
             <div className="card-h">
-              <h3>Top Players</h3>
+              <h3>Top Participants</h3>
             </div>
             {topPlayers.length === 0 ? (
               <div className="center" style={{ padding: '32px 0', color: 'var(--text-3)', fontSize: 13 }}>No scores yet. Enter scores to see rankings.</div>

@@ -351,7 +351,7 @@ function ScoreboardSection({
   // Dashboard panel (settings table)
   const [topN, setTopN] = useState(settings?.scoreboard_count ?? 5);
   const [title, setTitle] = useState(
-    settings?.scoreboard_title ?? "Top Players",
+    settings?.scoreboard_title ?? "Top Participants",
   );
 
   // Public scoreboard page (site_config)
@@ -391,8 +391,8 @@ function ScoreboardSection({
   const THEMES = ["default", "vesak", "awurudu", "christmas"] as const;
   const THEME_LABELS: Record<string, string> = {
     default: "Default",
-    vesak: "Vesak",
-    awurudu: "Awurudu",
+    vesak: "Lanterns",
+    awurudu: "New Year",
     christmas: "Christmas",
   };
   const MODES: Array<[string, string]> = [
@@ -489,7 +489,7 @@ function ScoreboardSection({
           style={{ gap: 16, alignItems: "flex-start", flexWrap: "wrap" }}
         >
           {/* <div className="field" style={{ width: 160 }}>
-            <label>Top Players Count</label>
+            <label>Top Participants Count</label>
             <NumberControl value={topN} min={1} max={20} onChange={setTopN} />
             <span className="helper">Shown in the live panel (1–20).</span>
           </div> */}
@@ -499,7 +499,7 @@ function ScoreboardSection({
               className="input"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Top Players"
+              placeholder="e.g. Top Participants"
             />
             <span className="helper">
               Label above the live scoreboard panel.
@@ -932,18 +932,18 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
   const [logoWidth, setLogoWidth] = useState(siteConfig?.logo_width ?? 28);
   const [logoHeight, setLogoHeight] = useState(siteConfig?.logo_height ?? 28);
   const [siteTitle, setSiteTitle] = useState(
-    siteConfig?.site_title ?? "BLOCKBOARD — Minecraft Event Scoreboard",
+    siteConfig?.site_title ?? "BLOCKBOARD — Event Scoreboard",
   );
   const [siteDesc, setSiteDesc] = useState(
     siteConfig?.site_description ??
-      "Minecraft team event scoreboard admin dashboard",
+      "Event scoreboard and admin dashboard",
   );
   const [loginHeadline, setLoginHeadline] = useState(
-    siteConfig?.login_headline ?? "Score every block.\nCrown every champion.",
+    siteConfig?.login_headline ?? "Score every round.\nCrown every champion.",
   );
   const [loginSubtext, setLoginSubtext] = useState(
     siteConfig?.login_subtext ??
-      "The admin command center for your community's Minecraft tournaments. Multi-round scoring, real-time leaderboards, and audit-ready event records.",
+      "The command center for your competitions. Multi-round scoring, real-time leaderboards, and audit-ready event records.",
   );
   const [cursorEnabled, setCursorEnabled] = useState(
     siteConfig?.cursor_tracking_enabled ?? false,
@@ -1195,7 +1195,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
             onChange={(e) => setSiteTitle(e.target.value)}
             placeholder={
               siteConfig?.site_title ??
-              `${siteConfig?.site_name ?? "e.g. BLOCKBOARD"} — Minecraft Event Scoreboard`
+              `${siteConfig?.site_name ?? "e.g. BLOCKBOARD"} — Event Scoreboard`
             }
           />
           <span className="helper">
@@ -1209,7 +1209,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
             className="input"
             value={siteDesc}
             onChange={(e) => setSiteDesc(e.target.value)}
-            placeholder="e.g. Minecraft team event scoreboard admin dashboard"
+            placeholder="e.g. Event scoreboard and admin dashboard"
             rows={3}
             style={{ resize: "vertical" }}
           />
@@ -1303,7 +1303,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
                 className="input"
                 value={loginHeadline}
                 onChange={(e) => setLoginHeadline(e.target.value)}
-                placeholder={"Score every block.\nCrown every champion."}
+                placeholder={"Score every round.\nCrown every champion."}
                 rows={3}
                 style={{ resize: "vertical", fontWeight: 700 }}
               />
@@ -1318,7 +1318,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
                 className="input"
                 value={loginSubtext}
                 onChange={(e) => setLoginSubtext(e.target.value)}
-                placeholder="The admin command center for your community's Minecraft tournaments..."
+                placeholder="The command center for your competitions..."
                 rows={4}
                 style={{ resize: "vertical" }}
               />
@@ -1410,7 +1410,7 @@ function SiteConfigSection({ siteConfig }: { siteConfig: SiteConfig | null }) {
             >
               {siteTitle ||
                 siteConfig?.site_title ||
-                `${siteConfig?.site_name ?? "BLOCKBOARD"} — Minecraft Event Scoreboard`}
+                `${siteConfig?.site_name ?? "BLOCKBOARD"} — Event Scoreboard`}
             </div>
           </div>
         </div>

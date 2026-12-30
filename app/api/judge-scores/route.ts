@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
+import { validateScores } from '@/lib/scores'
 
 export async function GET(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const playerId = request.nextUrl.searchParams.get('playerId')
@@ -14,8 +13,8 @@ export async function GET(request: NextRequest) {
     if (!playerId || !criterionId)
       return NextResponse.json({ error: 'playerId and criterionId required' }, { status: 400 })
 
-    const supabase = createServiceClient()
-    const { data, error } = await supabase
+    const db = getDb()
+    const { data, error } = await db
       .from('judge_scores')
       .select('judge_id, score')
       .eq('player_id', playerId)
@@ -30,20 +29,23 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
+    const db = getDb()
     const { playerId, criterionId, judgeScores } = await request.json() as {
       playerId: string
       criterionId: string
       judgeScores: { judgeId: string; score: number | null }[]
     }
 
+    if (!Array.isArray(judgeScores)) return NextResponse.json({ error: 'judgeScores is required' }, { status: 400 })
+    const invalid = await validateScores(playerId, criterionId, judgeScores.map(js => js.score))
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 })
+
     // Upsert each judge's score
     for (const js of judgeScores) {
-      await supabase.from('judge_scores').upsert(
+      await db.from('judge_scores').upsert(
         {
           player_id: playerId,
           criterion_id: criterionId,
@@ -56,7 +58,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Compute average of all non-null judge scores for this player/criterion
-    const { data: allScores } = await supabase
+    const { data: allScores } = await db
       .from('judge_scores')
       .select('score')
       .eq('player_id', playerId)
@@ -67,7 +69,7 @@ export async function POST(request: NextRequest) {
     const total = nonNull.reduce((sum, s) => sum + (s.score ?? 0), 0)
 
     // Upsert aggregate into the main scores table (triggers realtime update)
-    await supabase.from('scores').upsert(
+    await db.from('scores').upsert(
       {
         player_id: playerId,
         criterion_id: criterionId,

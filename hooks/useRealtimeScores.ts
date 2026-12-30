@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useCallback, useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
-import { broadcastScoreUpdate } from '@/lib/realtime'
+import { createChannel, type RealtimeChannel } from '@/lib/realtime/client'
 import type { ScoreUpdateBroadcast, ScoresMap } from '@/types'
 
 interface UseRealtimeScoresOptions {
@@ -24,7 +23,7 @@ export function useRealtimeScores({
   const [scores, setScores] = useState<ScoresMap>(initialScores)
   const [flashingCells, setFlashingCells] = useState<Set<string>>(new Set())
   const [isConnected, setIsConnected] = useState(true)
-  const channelRef = useRef<ReturnType<ReturnType<typeof createClient>['channel']> | null>(null)
+  const channelRef = useRef<RealtimeChannel | null>(null)
 
   const flashCell = useCallback((key: string) => {
     setFlashingCells(prev => new Set(prev).add(key))
@@ -39,22 +38,25 @@ export function useRealtimeScores({
 
   const updateScore = useCallback(
     async (playerId: string, criterionId: string, score: number, updatedBy: string) => {
-      await fetch('/api/scores', {
+      const res = await fetch('/api/scores', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           player_id: playerId,
           criterion_id: criterionId,
           score,
-          updated_by: updatedBy,
-          updated_at: new Date().toISOString(),
         }),
       })
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({})) as { error?: string }
+        throw new Error(json.error ?? 'Failed to save score')
+      }
 
       setScores(prev => ({ ...prev, [`${playerId}:${criterionId}`]: score }))
 
       if (channelRef.current) {
-        broadcastScoreUpdate(channelRef.current, {
+        channelRef.current.send('SCORE_UPDATE', {
+          type: 'SCORE_UPDATE',
           player_id: playerId,
           criterion_id: criterionId,
           score,
@@ -78,12 +80,13 @@ export function useRealtimeScores({
   }, [fetchScores])
 
   useEffect(() => {
-    const supabase = createClient()
-    const channel = supabase.channel(`scores:${eventId}:${roundId}`)
+    const channel = createChannel(`scores:${eventId}:${roundId}`)
     channelRef.current = channel
+    let dropped = false
 
     channel
-      .on('broadcast', { event: 'SCORE_UPDATE' }, ({ payload }: { payload: ScoreUpdateBroadcast }) => {
+      .onBroadcast('SCORE_UPDATE', ({ payload: message }) => {
+        const payload = message as ScoreUpdateBroadcast
         const key = `${payload.player_id}:${payload.criterion_id}`
         setScores(prev => ({ ...prev, [key]: payload.score }))
         flashCell(key)
@@ -91,13 +94,16 @@ export function useRealtimeScores({
       })
       .subscribe((status) => {
         setIsConnected(status === 'SUBSCRIBED')
+        // Catch up on anything missed while disconnected.
+        if (status === 'SUBSCRIBED' && dropped) fetchScores()
+        dropped = status !== 'SUBSCRIBED'
       })
 
     return () => {
-      supabase.removeChannel(channel)
+      channel.unsubscribe()
       channelRef.current = null
     }
-  }, [eventId, roundId, flashCell, onScoreUpdate])
+  }, [eventId, roundId, flashCell, onScoreUpdate, fetchScores])
 
   const broadcastUpdate = useCallback(
     (playerId: string, criterionId: string, score: number) => {
@@ -105,7 +111,8 @@ export function useRealtimeScores({
       setScores(prev => ({ ...prev, [key]: score }))
       flashCell(key)
       if (channelRef.current) {
-        broadcastScoreUpdate(channelRef.current, {
+        channelRef.current.send('SCORE_UPDATE', {
+          type: 'SCORE_UPDATE',
           player_id: playerId,
           criterion_id: criterionId,
           score,

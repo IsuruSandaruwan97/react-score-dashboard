@@ -1,77 +1,55 @@
 // @ts-check
-import { readFileSync, readdirSync } from 'fs'
-import { join, dirname } from 'path'
-import { fileURLToPath } from 'url'
-import pg from 'pg'
+// Applies everything in db/migrations once, in filename order.
+//   *.sql  schema changes
+//   *.mjs  data migrations: export default async (client) => {}
+//          and optionally: export const enabled = () => boolean
+// Then creates the first Super Admin if SEED_EMAIL and SEED_PASSWORD are set.
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { connect } from './lib/db.mjs'
+import { ensureSuperAdmin } from './lib/users.mjs'
 
-const { Client } = pg
-const __dirname = dirname(fileURLToPath(import.meta.url))
-
-const url = process.env.DATABASE_URL
-if (!url) {
-  console.error('ERROR: DATABASE_URL is not set in .env.local')
-  process.exit(1)
-}
-
-const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } })
+const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'db', 'migrations')
+const client = await connect()
 
 try {
-  await client.connect()
+  // Only one instance may migrate at a time (e.g. overlapping deploys).
+  await client.query('select pg_advisory_lock(72610415)')
+  await client.query(`create table if not exists _migrations (
+    id serial primary key, filename text not null unique, run_at timestamptz not null default now())`)
+  const done = new Set((await client.query('select filename from _migrations')).rows.map(r => r.filename))
+
+  if (done.has('001_tables.sql')) {
+    throw new Error('This is the old Supabase database. Point DATABASE_URL at a new, empty Postgres database.')
+  }
+
+  for (const file of readdirSync(dir).filter(f => /\.(sql|mjs)$/.test(f)).sort()) {
+    if (done.has(file)) continue
+    const path = join(dir, file)
+    const migration = file.endsWith('.mjs') ? await import(pathToFileURL(path).href) : null
+    if (migration?.enabled && !migration.enabled()) {
+      console.log(`  off   ${file}`)
+      continue
+    }
+    await client.query('begin')
+    try {
+      if (migration) await migration.default(client)
+      else await client.query(readFileSync(path, 'utf8'))
+      await client.query('insert into _migrations (filename) values ($1)', [file])
+      await client.query('commit')
+      console.log(`  done  ${file}`)
+    } catch (err) {
+      await client.query('rollback')
+      throw new Error(`${file}: ${err instanceof Error ? err.message : err}`)
+    }
+  }
+
+  await ensureSuperAdmin(client)
+  console.log('Database is ready.')
 } catch (err) {
-  console.error('ERROR: Could not connect to database:', err.message)
-  process.exit(1)
-}
-
-// Migration tracking table
-await client.query(`
-  CREATE TABLE IF NOT EXISTS _migrations (
-    id       SERIAL PRIMARY KEY,
-    filename TEXT NOT NULL UNIQUE,
-    run_at   TIMESTAMPTZ NOT NULL DEFAULT now()
-  )
-`)
-
-// Files already applied
-const { rows: done } = await client.query('SELECT filename FROM _migrations ORDER BY filename')
-const ran = new Set(done.map(r => r.filename))
-
-// Collect and sort SQL files
-const migrationsDir = join(__dirname, '..', 'supabase', 'migrations')
-const files = readdirSync(migrationsDir)
-  .filter(f => f.endsWith('.sql'))
-  .sort()
-
-console.log(`\nBLOCKBOARD — database migrations\n`)
-
-let applied = 0
-for (const file of files) {
-  if (ran.has(file)) {
-    console.log(`  skip  ${file}`)
-    continue
-  }
-
-  const sql = readFileSync(join(migrationsDir, file), 'utf8')
-
-  await client.query('BEGIN')
-  try {
-    await client.query(sql)
-    await client.query('INSERT INTO _migrations (filename) VALUES ($1)', [file])
-    await client.query('COMMIT')
-    console.log(`  done  ${file}`)
-    applied++
-  } catch (err) {
-    await client.query('ROLLBACK')
-    console.error(`  FAIL  ${file}`)
-    console.error(`        ${err.message}`)
-    await client.end()
-    process.exit(1)
-  }
-}
-
-await client.end()
-
-if (applied === 0) {
-  console.log('\nAll migrations already applied. Nothing to do.')
-} else {
-  console.log(`\n${applied} migration(s) applied successfully.`)
+  console.error('Migration failed:', err instanceof Error ? err.message : err)
+  process.exitCode = 1
+} finally {
+  await client.end()
 }

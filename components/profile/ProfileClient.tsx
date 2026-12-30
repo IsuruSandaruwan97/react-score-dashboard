@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { createClient } from '@/lib/supabase/client'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 import { useToast } from '@/components/ui/toast'
@@ -24,17 +23,13 @@ export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
   async function handleSave() {
     if (!fullName.trim()) return
     setSaving(true)
-    const supabase = createClient()
-    const { error } = await supabase
-      .from('user')
-      .update({ name: fullName.trim() })
-      .eq('id', admin.id)
-    if (error) { toast('Failed to update profile', 'error'); setSaving(false); return }
-    await fetch('/api/audit', {
-      method: 'POST',
+    // Also writes the audit log entry.
+    const res = await fetch('/api/profile', {
+      method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'UPDATE', targetType: 'admin', targetId: admin.id, details: `Updated profile: ${admin.email}` }),
+      body: JSON.stringify({ name: fullName.trim() }),
     })
+    if (!res.ok) { toast('Failed to update profile', 'error'); setSaving(false); return }
     setAdmin(prev => ({ ...prev, name: fullName.trim() }))
     setEditing(false)
     setSaving(false)
@@ -236,7 +231,7 @@ export function ProfileClient({ admin: initialAdmin, loginHistory }: Props) {
               <>
                 <div className="row" style={{ gap: 8 }}><Icon name="check" size={14} style={{ color: 'var(--voxel)', flexShrink: 0 }} /><span>View events</span></div>
                 <div className="row" style={{ gap: 8 }}><Icon name="check" size={14} style={{ color: 'var(--voxel)', flexShrink: 0 }} /><span>Enter scores</span></div>
-                <div className="row" style={{ gap: 8 }}><Icon name="check" size={14} style={{ color: 'var(--voxel)', flexShrink: 0 }} /><span>Manage players</span></div>
+                <div className="row" style={{ gap: 8 }}><Icon name="check" size={14} style={{ color: 'var(--voxel)', flexShrink: 0 }} /><span>Manage participants</span></div>
                 <div className="row" style={{ gap: 8 }}><Icon name="x" size={14} style={{ color: 'var(--text-mute)', flexShrink: 0 }} /><span style={{ color: 'var(--text-mute)' }}>Create/edit events</span></div>
                 <div className="row" style={{ gap: 8 }}><Icon name="x" size={14} style={{ color: 'var(--text-mute)', flexShrink: 0 }} /><span style={{ color: 'var(--text-mute)' }}>Admin management</span></div>
               </>
