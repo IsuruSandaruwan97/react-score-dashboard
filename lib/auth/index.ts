@@ -1,11 +1,9 @@
 import { betterAuth } from 'better-auth'
-import { Pool } from 'pg'
 import nodemailer from 'nodemailer'
+import { pool } from '@/lib/db/pool'
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL!,
-  ssl: { rejectUnauthorized: false },
-})
+/** Public URL of the app. Read at runtime, so the Docker image is not tied to a domain. */
+export const APP_URL = process.env.BETTER_AUTH_URL ?? 'http://localhost:3000'
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST,
@@ -19,11 +17,13 @@ const transporter = nodemailer.createTransport({
 
 export const auth = betterAuth({
   database: pool,
-  secret: process.env.BETTER_AUTH_SECRET!,
-  baseURL: process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000',
+  secret: process.env.BETTER_AUTH_SECRET,
+  baseURL: APP_URL,
   basePath: '/api/auth',
   emailAndPassword: {
     enabled: true,
+    // Accounts are only created by accepting an invite (app/api/invites/accept).
+    disableSignUp: true,
     autoSignIn: true,
     sendResetPassword: async ({ user, url }) => {
       let siteName = 'BLOCKBOARD'
@@ -32,7 +32,7 @@ export const auth = betterAuth({
         siteName = result.rows[0]?.site_title ?? 'BLOCKBOARD'
       } catch { /* use default */ }
 
-      const from = process.env.SMTP_FROM ?? `${siteName} <noreply@blockboard.lk>`
+      const from = process.env.SMTP_FROM || `${siteName} <noreply@example.com>`
       await transporter.sendMail({
         from,
         to: user.email,
@@ -62,35 +62,35 @@ export const auth = betterAuth({
         type: 'string',
         required: true,
         defaultValue: 'admin',
-        input: true,
+        input: false,
       },
       is_active: {
         type: 'boolean',
         required: true,
         defaultValue: true,
-        input: true,
+        input: false,
       },
       last_active_at: {
         type: 'date',
         required: false,
-        input: true,
+        input: false,
       },
       avatar_url: {
         type: 'string',
         required: false,
-        input: true,
+        input: false,
       },
       background_color: {
         type: 'string',
         required: false,
-        input: true,
+        input: false,
       },
     },
   },
   advanced: {
     generateId: () => crypto.randomUUID(),
     defaultCookieAttributes: {
-      secure: process.env.NODE_ENV === 'production',
+      secure: APP_URL.startsWith('https://'),
       sameSite: 'lax',
     },
   },
@@ -99,6 +99,7 @@ export const auth = betterAuth({
       google: {
         clientId: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+        disableSignUp: true,
       },
     } : {}),
   },

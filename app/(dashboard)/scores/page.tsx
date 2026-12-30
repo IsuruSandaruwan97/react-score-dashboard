@@ -1,14 +1,14 @@
 import Link from 'next/link'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { requireCurrentAdmin } from '@/lib/auth/server'
 import { Icon } from '@/components/ui/icons'
 import { Badge } from '@/components/ui/badge'
 
 export default async function ScoresPage() {
   await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
-  const { data: events } = await supabase
+  const { data: events } = await db
     .from('events')
     .select(`
       id, name, banner_color, is_enabled,
@@ -97,7 +97,7 @@ function EventScoreCard({ event }: {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 700, fontSize: 15, lineHeight: 1.3, marginBottom: 4 }}>{event.name}</div>
           <div className="row" style={{ gap: 12, fontSize: 12, color: 'var(--text-3)' }}>
-            <span><b style={{ color: 'var(--text-2)' }}>{playerCount}</b> players</span>
+            <span><b style={{ color: 'var(--text-2)' }}>{playerCount}</b> participants</span>
             <span><b style={{ color: 'var(--text-2)' }}>{sortedRounds.length}</b> rounds</span>
           </div>
         </div>

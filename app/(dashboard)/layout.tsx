@@ -7,14 +7,14 @@ import { RightPanel } from '@/components/layout/RightPanel'
 import { GlobalPresenceRail } from '@/components/layout/GlobalPresenceRail'
 import { ThemeApplier } from '@/components/layout/ThemeApplier'
 import { DEFAULT_THEME_COLOR } from '@/lib/theme'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import type { Admin, SiteConfig } from '@/types'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const reqHeaders = await headers()
   const [admin, siteConfigResult] = await Promise.all([
     requireCurrentAdmin(),
-    createServiceClient().from('site_config').select('*').limit(1).single(),
+    getDb().from('site_config').select('*').limit(1).single(),
   ])
   const siteConfig = siteConfigResult.data as SiteConfig | null
 
@@ -28,7 +28,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   else if (/\/events\/[^/]+/.test(pathname)) title = 'Event Detail'
   else if (pathname.startsWith('/events')) title = 'Events'
   else if (pathname.startsWith('/scores')) title = 'Score Entry'
-  else if (pathname.startsWith('/players')) title = 'Players'
+  else if (pathname.startsWith('/players')) title = 'Participants'
   else if (pathname.startsWith('/admins')) title = 'Admin Management'
   else if (pathname.startsWith('/audit-log')) title = 'Audit Log'
   else if (pathname.startsWith('/settings')) title = 'Settings'

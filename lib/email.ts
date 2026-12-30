@@ -23,7 +23,7 @@ export async function sendInviteEmail({
   siteName: string
   joinUrl: string
 }) {
-  const from = process.env.SMTP_FROM ?? `${siteName} <noreply@example.com>`
+  const from = process.env.SMTP_FROM || `${siteName} <noreply@example.com>`
   await transporter.sendMail({
     from,
     to,

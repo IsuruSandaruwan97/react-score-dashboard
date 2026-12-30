@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction } from '@/lib/audit'
 
 export async function GET() {
   try {
-    const supabase = createServiceClient()
-    const { data, error } = await supabase.from('site_config').select('*').limit(1).single()
+    const db = getDb()
+    const { data, error } = await db.from('site_config').select('*').limit(1).single()
     if (error) throw new Error(error.message)
     return NextResponse.json({ siteConfig: data })
   } catch (err) {
@@ -17,14 +16,13 @@ export async function GET() {
 
 export async function PATCH(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user')
       .select('id, name, role, is_active')
       .eq('id', session.user.id)
@@ -79,13 +77,13 @@ export async function PATCH(request: NextRequest) {
     if (body.winners_confetti !== undefined) updates.winners_confetti = Boolean(body.winners_confetti)
     if (body.winners_show_points !== undefined) updates.winners_show_points = Boolean(body.winners_show_points)
 
-    const { error } = await supabase.from('site_config').update(updates).neq('id', '00000000-0000-0000-0000-000000000000')
+    const { error } = await db.from('site_config').update(updates).neq('id', '00000000-0000-0000-0000-000000000000')
     if (error) throw new Error(error.message)
 
-    const { data: updated } = await supabase.from('site_config').select('*').limit(1).single()
+    const { data: updated } = await db.from('site_config').select('*').limit(1).single()
 
     await logAction({
-      supabase,
+      db,
       admin,
       action: 'UPDATE',
       targetType: 'site_config',

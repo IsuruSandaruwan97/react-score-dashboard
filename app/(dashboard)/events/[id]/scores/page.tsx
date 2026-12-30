@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { requireCurrentAdmin } from '@/lib/auth/server'
 import { ScoreEntryClient } from '@/components/scores/ScoreEntryClient'
 
@@ -10,10 +10,10 @@ interface Props {
 export default async function ScoreEntryPage({ params }: Props) {
   const { id } = await params
   const admin = await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
   const [{ data: event }, { data: siteConfig }, { data: fieldDefs }, { data: judges }] = await Promise.all([
-    supabase
+    db
       .from('events')
       .select(`
         id, name, banner_color, is_enabled,
@@ -22,9 +22,9 @@ export default async function ScoreEntryPage({ params }: Props) {
       `)
       .eq('id', id)
       .single(),
-    supabase.from('site_config').select('cursor_tracking_enabled').limit(1).single(),
-    supabase.from('player_field_definitions').select('field_name, is_primary, show_in_table, is_sort_default, sort_default_direction').eq('event_id', id).order('order_index'),
-    supabase.from('event_judges').select('id, name, order_index').eq('event_id', id).order('order_index'),
+    db.from('site_config').select('cursor_tracking_enabled').limit(1).single(),
+    db.from('player_field_definitions').select('field_name, is_primary, show_in_table, is_sort_default, sort_default_direction').eq('event_id', id).order('order_index'),
+    db.from('event_judges').select('id, name, order_index').eq('event_id', id).order('order_index'),
   ])
 
   if (!event) notFound()

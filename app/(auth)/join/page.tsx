@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { JoinForm } from '@/components/auth/JoinForm'
 
 interface Props {
@@ -9,12 +9,12 @@ interface Props {
 export default async function JoinPage({ searchParams }: Props) {
   const { token } = await searchParams
 
-  const supabase = createServiceClient()
+  const db = getDb()
 
   const [siteConfigResult, inviteResult] = await Promise.all([
-    supabase.from('site_config').select('site_name, logo_char, logo_url').limit(1).single(),
+    db.from('site_config').select('site_name, logo_char, logo_url').limit(1).single(),
     token
-      ? supabase
+      ? db
           .from('admin_invites')
           .select('id, email, full_name, role, expires_at')
           .eq('token', token)

@@ -1,19 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction } from '@/lib/audit'
 
 export async function POST(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user')
       .select('id, name, role, email')
       .eq('id', session.user.id)
@@ -29,7 +27,7 @@ export async function POST(request: NextRequest) {
       'unknown'
 
     await logAction({
-      supabase,
+      db,
       admin,
       action: 'LOGIN',
       details: `Successful login for ${admin.name} (${admin.email})`,

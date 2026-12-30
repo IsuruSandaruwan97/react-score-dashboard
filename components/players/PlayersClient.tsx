@@ -94,8 +94,8 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
   const primaryFieldName = tableFieldDefs.find(f => f.is_primary)?.field_name ?? visibleFields[0]?.field_name ?? null
 
   function playerLabel(p: PlayerRow) {
-    if (!primaryFieldName) return 'Unknown Player'
-    return String(p.field_values[primaryFieldName] ?? '') || 'Unknown Player'
+    if (!primaryFieldName) return 'Unknown Participant'
+    return String(p.field_values[primaryFieldName] ?? '') || 'Unknown Participant'
   }
 
   const displayedPlayers = useMemo(() => {
@@ -134,7 +134,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
     const q = new URLSearchParams({ page: '1', pageSize: '1', includeStats: '1' })
     const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
     const json = await res.json()
-    if (!res.ok) throw new Error(json.error ?? 'Failed to load player stats')
+    if (!res.ok) throw new Error(json.error ?? 'Failed to load participant stats')
     setStatsTotal((json.statsTotal ?? 0) as number)
     setPerEventCounts((json.perEventCounts ?? {}) as Record<string, number>)
   }, [])
@@ -159,14 +159,14 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
 
       const res = await fetch(`/api/players?${q.toString()}`, { cache: 'no-store' })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error ?? 'Failed to load players')
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load participants')
 
       setPlayers((json.players ?? []) as PlayerRow[])
       setTotal((json.total ?? 0) as number)
       setStatsTotal((json.statsTotal ?? 0) as number)
       setPerEventCounts((json.perEventCounts ?? {}) as Record<string, number>)
     } catch (err) {
-      toast(err instanceof Error ? err.message : 'Failed to load players', 'error')
+      toast(err instanceof Error ? err.message : 'Failed to load participants', 'error')
       setPlayers([])
       setTotal(0)
     } finally {
@@ -175,7 +175,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
   }, [page, search, selectedEventId, toast])
 
   useEffect(() => {
-    fetchStats().catch(err => toast(err instanceof Error ? err.message : 'Failed to load player stats', 'error'))
+    fetchStats().catch(err => toast(err instanceof Error ? err.message : 'Failed to load participant stats', 'error'))
   }, [fetchStats, toast])
 
   useEffect(() => { fetchPlayers() }, [fetchPlayers])
@@ -200,8 +200,8 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       body: JSON.stringify({ fieldValues: editFieldValues, eventName: editPlayer.event_name }),
     })
     setEditSaving(false)
-    if (!res.ok) { toast('Failed to update player', 'error'); return }
-    toast('Player updated!')
+    if (!res.ok) { toast('Failed to update participant', 'error'); return }
+    toast('Participant updated!')
     setEditPlayer(null)
     fetchPlayers()
   }
@@ -215,8 +215,8 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       body: JSON.stringify({ eventName: deleteTarget.event_name }),
     })
     setDeleteSaving(false)
-    if (!res.ok) { toast('Failed to delete player', 'error'); return }
-    toast('Player deleted')
+    if (!res.ok) { toast('Failed to delete participant', 'error'); return }
+    toast('Participant deleted')
     setDeleteTarget(null)
     fetchPlayers()
   }
@@ -234,14 +234,14 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
     try {
       const res = await fetch(`/api/events/${ev.id}/player-fields`, { cache: 'no-store' })
       const json = await res.json()
-      if (!res.ok) throw new Error(json.error ?? 'Failed to load player fields')
+      if (!res.ok) throw new Error(json.error ?? 'Failed to load participant fields')
 
       const defs = (json.fields ?? []) as FieldDef[]
       setAddFieldDefs(defs)
       setAddFieldValues(Object.fromEntries(defs.map(f => [f.field_name, ''])))
-      if (defs.length === 0) setAddFieldsError('No player fields are configured for this event yet.')
+      if (defs.length === 0) setAddFieldsError('No participant fields are configured for this event yet.')
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load player fields'
+      const message = err instanceof Error ? err.message : 'Failed to load participant fields'
       setAddFieldsError(message)
       toast(message, 'error')
     } finally {
@@ -264,9 +264,9 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       body: JSON.stringify({ eventId: selectedAddEvent.id, fieldValues: addFieldValues, eventName: selectedAddEvent.name }),
     })
     setAddLoading(false)
-    if (!res.ok) { toast('Failed to add player', 'error'); return }
+    if (!res.ok) { toast('Failed to add participant', 'error'); return }
 
-    toast('Player added!')
+    toast('Participant added!')
     setShowAddPlayer(false)
     setSelectedEventId(selectedAddEvent.id)
     setSelectedAddEvent(null)
@@ -284,14 +284,14 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
     }))
     const ws = XLSX.utils.json_to_sheet(rows)
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Players')
-    XLSX.writeFile(wb, `players-${selectedEvent?.name.replace(/\s+/g, '_') ?? 'event'}-${format(new Date(), 'yyyy-MM-dd')}.xlsx`)
+    XLSX.utils.book_append_sheet(wb, ws, 'Participants')
+    XLSX.writeFile(wb, `participants-${selectedEvent?.name.replace(/\s+/g, '_') ?? 'event'}-${format(new Date(), 'yyyy-MM-dd')}.xlsx`)
     fetch('/api/audit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'EXPORT', targetType: 'players', details: `Exported players list${selectedEvent ? ` for ${selectedEvent.name}` : ''}` }),
+      body: JSON.stringify({ action: 'EXPORT', targetType: 'players', details: `Exported participants list${selectedEvent ? ` for ${selectedEvent.name}` : ''}` }),
     })
-    toast('Players exported!')
+    toast('Participants exported!')
   }
 
   return (
@@ -303,13 +303,13 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
               <div className="bb-search" style={{ flex: 1, padding: '9px 16px' }}>
                 <Icon name="search" size={16} />
                 <input
-                  placeholder="Search events to view registered players..."
+                  placeholder="Search events to view registered participants..."
                   value={eventSearch}
                   onChange={e => setEventSearch(e.target.value)}
                 />
               </div>
               <button className="btn primary" onClick={() => setShowSelectEvent(true)}>
-                <Icon name="plus" size={14} /> Add Player
+                <Icon name="plus" size={14} /> Add Participant
               </button>
             </div>
 
@@ -335,20 +335,20 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
                     <div style={{ padding: 16 }}>
                       <h4 style={{ margin: '0 0 4px', fontSize: 16, fontWeight: 700 }}>{ev.name}</h4>
                       <p className="muted" style={{ margin: '0 0 14px', fontSize: 12, lineHeight: 1.5, height: 36, overflow: 'hidden' }}>
-                        {ev.description || 'View and manage registered players for this event.'}
+                        {ev.description || 'View and manage registered participants for this event.'}
                       </p>
                       <div className="row" style={{ gap: 16, marginBottom: 14, paddingBottom: 14, borderBottom: '1px solid var(--border)' }}>
-                        <Metric icon="players" label="Players" value={perEventCounts[ev.id] ?? ev.players?.[0]?.count ?? 0} />
+                        <Metric icon="players" label="Participants" value={perEventCounts[ev.id] ?? ev.players?.[0]?.count ?? 0} />
                         <Metric icon="scores" label="Rounds" value={ev.rounds?.[0]?.count ?? 0} />
                         <Metric icon="calendar" label="Created" value={format(new Date(ev.created_at), 'MMM d')} />
                       </div>
                       <div className="row">
                         <button className="btn ghost sm" onClick={() => selectEventForAdd(ev)}>
-                          <Icon name="plus" size={12} /> Add Player
+                          <Icon name="plus" size={12} /> Add Participant
                         </button>
                         <div className="spacer" />
                         <button className="btn sm" onClick={() => { setSelectedEventId(ev.id); setSearch('') }}>
-                          View Players <Icon name="arrowR" size={12} />
+                          View Participants <Icon name="arrowR" size={12} />
                         </button>
                       </div>
                     </div>
@@ -374,7 +374,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
                 <div className="row" style={{ gap: 14, alignItems: 'flex-start' }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <h2 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 800 }}>{selectedEvent.name}</h2>
-                    <p className="muted" style={{ margin: 0, fontSize: 13 }}>{selectedEvent.description || 'Registered players for this event.'}</p>
+                    <p className="muted" style={{ margin: 0, fontSize: 13 }}>{selectedEvent.description || 'Registered participants for this event.'}</p>
                   </div>
                   <span className={`badge ${selectedEvent.is_enabled ? 'active' : 'disabled'}`}>{selectedEvent.is_enabled ? 'Active' : 'Disabled'}</span>
                 </div>
@@ -385,7 +385,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
               <div className="bb-search" style={{ flex: 1, padding: '9px 16px' }}>
                 <Icon name="search" size={16} />
                 <input
-                  placeholder={`Search players in ${selectedEvent.name}...`}
+                  placeholder={`Search participants in ${selectedEvent.name}...`}
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                 />
@@ -396,7 +396,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
                 </button>
               )}
               <button className="btn primary" onClick={() => selectEventForAdd(selectedEvent)}>
-                <Icon name="plus" size={14} /> Add Player
+                <Icon name="plus" size={14} /> Add Participant
               </button>
             </div>
 
@@ -420,7 +420,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
                     {displayedPlayers.length === 0 ? (
                       <tr>
                         <td colSpan={visibleFields.length + 4} style={{ textAlign: 'center', color: 'var(--text-3)', padding: '40px 0' }}>
-                          {search ? 'No players match your search.' : 'No players registered to this event yet.'}
+                          {search ? 'No participants match your search.' : 'No participants registered to this event yet.'}
                         </td>
                       </tr>
                     ) : displayedPlayers.map((p, i) => (
@@ -472,10 +472,10 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
 
       <div className="col bb-list-aside" style={{ gap: 14 }}>
         <div className="bb-card">
-          <div className="card-h"><h3>Player Stats</h3></div>
+          <div className="card-h"><h3>Participant Stats</h3></div>
           <div style={{ textAlign: 'center', padding: '10px 0 16px' }}>
             <div style={{ fontSize: 40, fontWeight: 800, letterSpacing: '-0.02em' }}>{statsTotal}</div>
-            <div className="muted" style={{ fontSize: 12 }}>Total players across all events</div>
+            <div className="muted" style={{ fontSize: 12 }}>Total participants across all events</div>
           </div>
           <div className="divider" />
           <div className="col" style={{ gap: 10 }}>
@@ -498,7 +498,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
             <Mini label="Events" value={events.length} color="coral" />
             <Mini label="Active Events" value={activeEvents} color="voxel" />
             <Mini label="Total Rounds" value={totalRounds} color="gold" />
-            {selectedEvent && <Mini label="Selected Event Players" value={total} color="sky" />}
+            {selectedEvent && <Mini label="Selected Event Participants" value={total} color="sky" />}
           </div>
         </div>
       </div>
@@ -552,7 +552,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       <Modal
         open={showSelectEvent}
         onClose={() => setShowSelectEvent(false)}
-        title="Which event is this player for?"
+        title="Which event is this participant for?"
         footer={<button className="btn ghost" onClick={() => setShowSelectEvent(false)}>Cancel</button>}
       >
         <div className="col" style={{ gap: 8 }}>
@@ -567,7 +567,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
             >
               <span style={{ width: 14, height: 14, borderRadius: 4, background: ev.banner_color, flexShrink: 0 }} />
               <span style={{ flex: 1, textAlign: 'left' }}>{ev.name}</span>
-              <span className="muted" style={{ fontSize: 11 }}>{perEventCounts[ev.id] ?? ev.players?.[0]?.count ?? 0} players</span>
+              <span className="muted" style={{ fontSize: 11 }}>{perEventCounts[ev.id] ?? ev.players?.[0]?.count ?? 0} participants</span>
             </button>
           ))}
         </div>
@@ -576,12 +576,12 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       <SlideOver
         open={showAddPlayer}
         onClose={() => setShowAddPlayer(false)}
-        title={`Add Player - ${selectedAddEvent?.name ?? ''}`}
+        title={`Add Participant - ${selectedAddEvent?.name ?? ''}`}
         footer={
           <>
             <button className="btn ghost" onClick={() => setShowAddPlayer(false)}>Cancel</button>
             <button className="btn primary" onClick={handleAdd} disabled={addLoading || addFieldsLoading || addFieldDefs.length === 0}>
-              {addLoading ? 'Adding...' : 'Add Player'}
+              {addLoading ? 'Adding...' : 'Add Participant'}
             </button>
           </>
         }
@@ -603,7 +603,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
             </div>
           ))}
           {!addFieldsLoading && !addFieldsError && addFieldDefs.length === 0 && (
-            <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No player fields available for this event.</div>
+            <div style={{ color: 'var(--text-3)', fontSize: 13 }}>No participant fields available for this event.</div>
           )}
         </div>
       </SlideOver>
@@ -611,7 +611,7 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
       <SlideOver
         open={!!editPlayer}
         onClose={() => setEditPlayer(null)}
-        title="Edit Player"
+        title="Edit Participant"
         footer={
           <>
             <button className="btn ghost" onClick={() => setEditPlayer(null)}>Cancel</button>
@@ -638,9 +638,9 @@ export function PlayersClient({ admin, events }: { admin: Admin; events: EventOp
         open={!!deleteTarget}
         onClose={() => setDeleteTarget(null)}
         onConfirm={handleDelete}
-        title="Delete Player"
-        message="Are you sure you want to delete this player? Their scores will also be deleted."
-        confirmLabel="Delete Player"
+        title="Delete Participant"
+        message="Are you sure you want to delete this participant? Their scores will also be deleted."
+        confirmLabel="Delete Participant"
         danger
         loading={deleteSaving}
       />

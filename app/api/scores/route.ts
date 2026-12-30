@@ -1,24 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
+import { validateScores } from '@/lib/scores'
 
 async function getAuthedServiceClient() {
-  const reqHeaders = await headers()
-  const session = await auth.api.getSession({ headers: reqHeaders })
+  const session = await getActiveSession()
   if (!session?.user) return null
-  return createServiceClient()
+  return getDb()
 }
 
 export async function GET(request: NextRequest) {
   try {
-    const supabase = await getAuthedServiceClient()
-    if (!supabase) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    const db = await getAuthedServiceClient()
+    if (!db) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const roundId = request.nextUrl.searchParams.get('roundId')
     if (!roundId) return NextResponse.json({ error: 'roundId required' }, { status: 400 })
 
-    const { data: criteria, error: cErr } = await supabase
+    const { data: criteria, error: cErr } = await db
       .from('scoring_criteria')
       .select('id')
       .eq('round_id', roundId)
@@ -28,7 +27,7 @@ export async function GET(request: NextRequest) {
 
     const criterionIds = criteria.map((c: { id: string }) => c.id)
 
-    const { data: scoresData, error: sErr } = await supabase
+    const { data: scoresData, error: sErr } = await db
       .from('scores')
       .select('player_id, criterion_id, score')
       .in('criterion_id', criterionIds)
@@ -49,19 +48,20 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
-    const { data: admin } = await supabase
+    const db = getDb()
+    const { data: admin } = await db
       .from('user').select('id').eq('id', session.user.id).single()
     if (!admin) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const { player_id, criterion_id, score, updated_by, updated_at } = await request.json()
+    const { player_id, criterion_id, score } = await request.json()
+    const invalid = await validateScores(player_id, criterion_id, [score])
+    if (invalid) return NextResponse.json({ error: invalid }, { status: 400 })
 
-    const { error } = await supabase.from('scores').upsert(
-      { player_id, criterion_id, score, updated_by, updated_at },
+    const { error } = await db.from('scores').upsert(
+      { player_id, criterion_id, score, updated_by: session.user.id, updated_at: new Date().toISOString() },
       { onConflict: 'player_id,criterion_id' }
     )
     if (error) throw new Error(error.message)

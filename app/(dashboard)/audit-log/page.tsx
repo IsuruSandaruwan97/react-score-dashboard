@@ -1,5 +1,5 @@
 import { requireCurrentAdmin } from '@/lib/auth/server'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { AuditLogClient } from '@/components/audit/AuditLogClient'
 import type { AuditLog } from '@/types'
 
@@ -7,7 +7,7 @@ const PAGE_SIZE = 10
 
 export default async function AuditLogPage() {
   const admin = await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
   const now = new Date()
   const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString()
@@ -20,10 +20,10 @@ export default async function AuditLogPage() {
 
   const isSuperAdmin = admin.role === 'super_admin'
 
-  let logsQuery = supabase.from('audit_logs').select('*', { count: 'exact' })
-  let todayQuery = supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', todayStart)
-  let weekQuery = supabase.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', weekStart)
-  let actionsQuery = supabase.from('audit_logs').select('action')
+  let logsQuery = db.from('audit_logs').select('*', { count: 'exact' })
+  let todayQuery = db.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', todayStart)
+  let weekQuery = db.from('audit_logs').select('*', { count: 'exact', head: true }).gte('created_at', weekStart)
+  let actionsQuery = db.from('audit_logs').select('action')
 
   if (!isSuperAdmin) {
     logsQuery = logsQuery.eq('admin_id', admin.id)

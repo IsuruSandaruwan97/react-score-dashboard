@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { requireCurrentAdmin } from '@/lib/auth/server'
 import { EventDetailClient } from '@/components/events/EventDetailClient'
 
@@ -20,11 +20,11 @@ interface FieldDef {
 export default async function EventDetailPage({ params }: Props) {
   const { id } = await params
   const admin = await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
   // Round 1: fetch event, field defs, and scoring criteria in parallel
   const [{ data: event }, { data: fieldsData }, { data: criteriaData }] = await Promise.all([
-    supabase
+    db
       .from('events')
       .select(`
         id, name, description, banner_color, is_enabled, created_at, created_by,
@@ -35,12 +35,12 @@ export default async function EventDetailPage({ params }: Props) {
       `)
       .eq('id', id)
       .single(),
-    supabase
+    db
       .from('player_field_definitions')
       .select('id, field_name, field_type, is_required, is_primary, show_in_table, order_index')
       .eq('event_id', id)
       .order('order_index', { ascending: true }),
-    supabase
+    db
       .from('scoring_criteria')
       .select('id, rounds!inner(event_id)')
       .eq('rounds.event_id', id),
@@ -52,7 +52,7 @@ export default async function EventDetailPage({ params }: Props) {
   let initialStats: { highestScore: number; avgScore: number } | null = null
   if (criteriaData && criteriaData.length > 0) {
     const criterionIds = (criteriaData as { id: string }[]).map(c => c.id)
-    const { data: scoresData } = await supabase
+    const { data: scoresData } = await db
       .from('scores')
       .select('player_id, score')
       .in('criterion_id', criterionIds)

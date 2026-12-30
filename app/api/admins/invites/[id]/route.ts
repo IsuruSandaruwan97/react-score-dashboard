@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction, getIpFromRequest } from '@/lib/audit'
 
 export async function DELETE(
@@ -9,14 +8,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const supabase = createServiceClient()
-    const { data: currentAdmin } = await supabase
+    const db = getDb()
+    const { data: currentAdmin } = await db
       .from('user')
       .select('id, name, role')
       .eq('id', session.user.id)
@@ -28,7 +26,7 @@ export async function DELETE(
 
     const { id } = await params
 
-    const { data: invite, error: fetchError } = await supabase
+    const { data: invite, error: fetchError } = await db
       .from('admin_invites')
       .select('id, email, full_name')
       .eq('id', id)
@@ -39,10 +37,10 @@ export async function DELETE(
       return NextResponse.json({ error: 'Invite not found' }, { status: 404 })
     }
 
-    await supabase.from('admin_invites').delete().eq('id', id)
+    await db.from('admin_invites').delete().eq('id', id)
 
     await logAction({
-      supabase,
+      db,
       admin: currentAdmin,
       action: 'DELETE',
       targetType: 'invite',

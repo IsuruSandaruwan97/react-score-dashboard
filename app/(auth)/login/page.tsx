@@ -1,10 +1,10 @@
 import { Suspense } from 'react'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { LoginClient } from '@/components/auth/LoginClient'
 import type { SiteConfig } from '@/types'
 
 export default async function LoginPage() {
-  const supabase = createServiceClient()
+  const db = getDb()
 
   const [
     { data: siteConfig },
@@ -12,10 +12,10 @@ export default async function LoginPage() {
     { count: playersCount },
     { count: adminsCount },
   ] = await Promise.all([
-    supabase.from('site_config').select('*').limit(1).single(),
-    supabase.from('events').select('*', { count: 'exact', head: true }),
-    supabase.from('players').select('*', { count: 'exact', head: true }),
-    supabase.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
+    db.from('site_config').select('*').limit(1).single(),
+    db.from('events').select('*', { count: 'exact', head: true }),
+    db.from('players').select('*', { count: 'exact', head: true }),
+    db.from('user').select('*', { count: 'exact', head: true }).eq('is_active', true),
   ])
 
   return (

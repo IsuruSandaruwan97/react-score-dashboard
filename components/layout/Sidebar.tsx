@@ -15,7 +15,7 @@ const NAV_ITEMS = [
     href: "/events",
     superOnly: true,
   },
-  { id: "players", label: "Players", icon: "players", href: "/players" },
+  { id: "players", label: "Participants", icon: "players", href: "/players" },
   { id: "scores", label: "Scores", icon: "scores", href: "/scores" },
   {
     id: "admins",

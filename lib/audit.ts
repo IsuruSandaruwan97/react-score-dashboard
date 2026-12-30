@@ -1,8 +1,8 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
+import type { Db } from '@/lib/db'
 import type { Admin, AuditAction } from '@/types'
 
 interface LogActionParams {
-  supabase: SupabaseClient
+  db: Db
   admin: Pick<Admin, 'id' | 'name' | 'role'>
   action: AuditAction
   targetType?: string
@@ -12,7 +12,7 @@ interface LogActionParams {
 }
 
 export async function logAction({
-  supabase,
+  db,
   admin,
   action,
   targetType,
@@ -20,7 +20,7 @@ export async function logAction({
   details,
   ipAddress,
 }: LogActionParams): Promise<void> {
-  await supabase.from('audit_logs').insert({
+  await db.from('audit_logs').insert({
     admin_id: admin.id,
     admin_name: admin.name,
     admin_role: admin.role,
@@ -33,15 +33,15 @@ export async function logAction({
 }
 
 export async function logFailedLogin({
-  supabase,
+  db,
   email,
   ipAddress,
 }: {
-  supabase: SupabaseClient
+  db: Db
   email: string
   ipAddress?: string
 }): Promise<void> {
-  await supabase.from('audit_logs').insert({
+  await db.from('audit_logs').insert({
     admin_id: null,
     admin_name: email,
     admin_role: 'unknown',

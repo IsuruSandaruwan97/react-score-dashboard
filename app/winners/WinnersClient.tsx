@@ -27,28 +27,28 @@ type CustomStyle = CSSProperties & Record<`--${string}`, string | number>;
 export const WINNER_THEMES: Record<WinnerTheme, ThemeConfig> = {
   default: {
     label: "Default",
-    title: "Vesak Minecraft Event 2026",
+    title: "The Competition",
     kicker: "Final Standings",
     confetti: ["#ec5751", "#f5b945", "#6bce4d", "#fde2e0", "#f57570"],
     confettiShape: "square",
   },
   vesak: {
-    label: "Vesak",
-    title: "Vesak Minecraft Event 2026",
-    kicker: "Sadhaeha · Festival of Light",
+    label: "Lanterns",
+    title: "Festival of Lights",
+    kicker: "A Night of Lanterns",
     confetti: ["#f4c95d", "#f48ab0", "#ffffff", "#8fb6ff", "#ffd98a"],
     confettiShape: "petal",
   },
   awurudu: {
-    label: "Awurudu",
-    title: "Awurudu Build Showdown",
-    kicker: "Suba Aluth Avuruddak · New Year",
+    label: "New Year",
+    title: "New Year Showdown",
+    kicker: "Happy New Year",
     confetti: ["#ff8c1a", "#d62828", "#4c9a2a", "#ffd23f", "#fff0d0"],
     confettiShape: "diamond",
   },
   christmas: {
     label: "Christmas",
-    title: "Christmas Build Bash 2026",
+    title: "Christmas Finals",
     kicker: "Season's Greetings · Festive Finale",
     confetti: ["#e63946", "#2a9d52", "#f5c451", "#ffffff", "#d8dde6"],
     confettiShape: "circle",
@@ -813,7 +813,7 @@ export function WinnersClient({
           </span>
           <h1 className={styles.title}>{eventName || config.title}</h1>
           <p className={styles.sub}>
-            Congratulations to our <b>top {winners.length}</b> builders
+            Congratulations to our <b>top {winners.length}</b> finalists
             {top3[0] ? ` · Champion ${top3[0].name}` : ""}
           </p>
         </header>

@@ -1,11 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 import { logAction, getIpFromRequest } from '@/lib/audit'
 
-async function getAdmin(supabase: ReturnType<typeof createServiceClient>, userId: string) {
-  const { data } = await supabase.from('user').select('id, name, role').eq('id', userId).single()
+async function getAdmin(db: ReturnType<typeof getDb>, userId: string) {
+  const { data } = await db.from('user').select('id, name, role').eq('id', userId).single()
   return data
 }
 
@@ -15,18 +14,17 @@ export async function PUT(
 ) {
   try {
     const { id: eventId } = await params
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
-    const admin = await getAdmin(supabase, session.user.id)
+    const db = getDb()
+    const admin = await getAdmin(db, session.user.id)
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const { name, description, bannerColor, rounds, fields, roundsConnected, advanceCount, judges } = await request.json()
 
-    const { error: evErr } = await supabase.from('events')
+    const { error: evErr } = await db.from('events')
       .update({
         name,
         description: description || null,
@@ -41,9 +39,9 @@ export async function PUT(
       const r = rounds[i]
       let roundId: string | undefined = r.id
       if (roundId) {
-        await supabase.from('rounds').update({ name: r.name, order_index: i }).eq('id', roundId)
+        await db.from('rounds').update({ name: r.name, order_index: i }).eq('id', roundId)
       } else {
-        const { data: newRound } = await supabase
+        const { data: newRound } = await db
           .from('rounds')
           .insert({ event_id: eventId, name: r.name, order_index: i, is_enabled: false })
           .select('id').single()
@@ -54,11 +52,11 @@ export async function PUT(
       for (let j = 0; j < r.criteria.length; j++) {
         const c = r.criteria[j]
         if (c.id) {
-          await supabase.from('scoring_criteria')
+          await db.from('scoring_criteria')
             .update({ name: c.name, max_score: c.maxScore ? parseInt(c.maxScore) : null, order_index: j })
             .eq('id', c.id)
         } else {
-          await supabase.from('scoring_criteria').insert({
+          await db.from('scoring_criteria').insert({
             round_id: roundId, name: c.name,
             max_score: c.maxScore ? parseInt(c.maxScore) : null, order_index: j,
           })
@@ -69,11 +67,11 @@ export async function PUT(
     for (let i = 0; i < fields.length; i++) {
       const f = fields[i]
       if (f.id) {
-        await supabase.from('player_field_definitions')
+        await db.from('player_field_definitions')
           .update({ field_name: f.fieldName, field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false, show_in_table: f.showInTable ?? true, is_sort_default: f.isSortDefault ?? false, sort_default_direction: f.sortDirection ?? 'asc', order_index: i })
           .eq('id', f.id)
       } else {
-        await supabase.from('player_field_definitions').insert({
+        await db.from('player_field_definitions').insert({
           event_id: eventId, field_name: f.fieldName,
           field_type: f.fieldType, is_required: f.isRequired, is_primary: f.isPrimary ?? false,
           show_in_table: f.showInTable ?? true,
@@ -84,22 +82,22 @@ export async function PUT(
     }
 
     // Sync judges: delete removed, update/insert remaining
-    const { data: existingJudges } = await supabase.from('event_judges').select('id').eq('event_id', eventId)
+    const { data: existingJudges } = await db.from('event_judges').select('id').eq('event_id', eventId)
     const existingIds = new Set((existingJudges ?? []).map(j => j.id))
     const incomingIds = new Set(((judges ?? []) as { id?: string }[]).filter(j => j.id).map(j => j.id as string))
     for (const id of existingIds) {
-      if (!incomingIds.has(id)) await supabase.from('event_judges').delete().eq('id', id)
+      if (!incomingIds.has(id)) await db.from('event_judges').delete().eq('id', id)
     }
     for (let i = 0; i < ((judges ?? []) as { id?: string; name: string }[]).length; i++) {
       const j = (judges as { id?: string; name: string }[])[i]
       if (j.id) {
-        await supabase.from('event_judges').update({ name: j.name, order_index: i }).eq('id', j.id)
+        await db.from('event_judges').update({ name: j.name, order_index: i }).eq('id', j.id)
       } else {
-        await supabase.from('event_judges').insert({ event_id: eventId, name: j.name, order_index: i })
+        await db.from('event_judges').insert({ event_id: eventId, name: j.name, order_index: i })
       }
     }
 
-    await logAction({ supabase, admin, action: 'UPDATE', targetType: 'event', targetId: eventId, details: `Updated event: ${name}`, ipAddress: getIpFromRequest(request) })
+    await logAction({ db, admin, action: 'UPDATE', targetType: 'event', targetId: eventId, details: `Updated event: ${name}`, ipAddress: getIpFromRequest(request) })
 
     return NextResponse.json({ ok: true })
   } catch (err) {
@@ -114,24 +112,23 @@ export async function DELETE(
 ) {
   try {
     const { id: eventId } = await params
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
-    const admin = await getAdmin(supabase, session.user.id)
+    const db = getDb()
+    const admin = await getAdmin(db, session.user.id)
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
-    const { data: event } = await supabase.from('events').select('name').eq('id', eventId).single()
+    const { data: event } = await db.from('events').select('name').eq('id', eventId).single()
     if (!event) return NextResponse.json({ error: 'Event not found' }, { status: 404 })
 
-    const { error } = await supabase.from('events').delete().eq('id', eventId)
+    const { error } = await db.from('events').delete().eq('id', eventId)
     if (error) throw new Error(error.message)
 
     await logAction({
-      supabase, admin, action: 'DELETE', targetType: 'event', targetId: eventId,
-      details: `Permanently deleted event: ${event.name} (all players, scores, and rounds removed)`,
+      db, admin, action: 'DELETE', targetType: 'event', targetId: eventId,
+      details: `Permanently deleted event: ${event.name} (all participants, scores, and rounds removed)`,
       ipAddress: getIpFromRequest(request),
     })
 
@@ -148,21 +145,20 @@ export async function PATCH(
 ) {
   try {
     const { id: eventId } = await params
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const supabase = createServiceClient()
-    const admin = await getAdmin(supabase, session.user.id)
+    const db = getDb()
+    const admin = await getAdmin(db, session.user.id)
     if (!admin || admin.role !== 'super_admin')
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
     const { is_enabled, name } = await request.json()
-    const { error } = await supabase.from('events').update({ is_enabled }).eq('id', eventId)
+    const { error } = await db.from('events').update({ is_enabled }).eq('id', eventId)
     if (error) throw new Error(error.message)
 
     await logAction({
-      supabase, admin,
+      db, admin,
       action: is_enabled ? 'ENABLE' : 'DISABLE',
       targetType: 'event', targetId: eventId,
       details: `${is_enabled ? 'Enabled' : 'Disabled'} event: ${name}`,

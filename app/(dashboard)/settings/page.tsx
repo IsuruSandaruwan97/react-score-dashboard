@@ -1,16 +1,16 @@
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { requireCurrentAdmin } from '@/lib/auth/server'
 import { SettingsClient } from '@/components/settings/SettingsClient'
 
 export default async function SettingsPage() {
   const admin = await requireCurrentAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
   const [{ data: settings }, { data: siteConfig }, { data: events }, { data: rounds }] = await Promise.all([
-    supabase.from('settings').select('*').limit(1).single(),
-    supabase.from('site_config').select('*').limit(1).single(),
-    supabase.from('events').select('id, name').order('created_at', { ascending: false }),
-    supabase.from('rounds').select('id, event_id, name, order_index').order('order_index', { ascending: true }),
+    db.from('settings').select('*').limit(1).single(),
+    db.from('site_config').select('*').limit(1).single(),
+    db.from('events').select('id, name').order('created_at', { ascending: false }),
+    db.from('rounds').select('id, event_id, name, order_index').order('order_index', { ascending: true }),
   ])
 
   return (

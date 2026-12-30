@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
+import { hub } from '@/lib/realtime/hub'
 
 /**
  * Voting endpoint. Each call fully replaces the vote counts for the
@@ -38,15 +39,15 @@ export async function POST(request: NextRequest) {
     }
     if (!votes || typeof votes !== 'object' || Array.isArray(votes)) {
       return NextResponse.json(
-        { error: 'votes must be an object mapping identifier → vote count, e.g. {"PlayerName": 5}' },
+        { error: 'votes must be an object mapping identifier → vote count, e.g. {"Participant Name": 5}' },
         { status: 400 }
       )
     }
 
-    const supabase = createServiceClient()
+    const db = getDb()
 
     // Fetch event with its API config
-    const { data: event, error: evErr } = await supabase
+    const { data: event, error: evErr } = await db
       .from('events')
       .select('id, is_enabled, external_api_enabled, external_api_ign_field, external_api_round_id, external_api_criterion_id')
       .eq('id', event_id)
@@ -59,7 +60,7 @@ export async function POST(request: NextRequest) {
     if (!event.external_api_round_id) return NextResponse.json({ error: 'No round configured for this event\'s external API' }, { status: 400 })
 
     // Validate round is enabled
-    const { data: round, error: rErr } = await supabase
+    const { data: round, error: rErr } = await db
       .from('rounds')
       .select('id, is_enabled')
       .eq('id', event.external_api_round_id)
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
     if (!round.is_enabled) return NextResponse.json({ error: 'Configured round is not enabled' }, { status: 403 })
 
     // Fetch criterion with max_score
-    const { data: criterion, error: cErr } = await supabase
+    const { data: criterion, error: cErr } = await db
       .from('scoring_criteria')
       .select('id, name, max_score')
       .eq('id', event.external_api_criterion_id)
@@ -77,11 +78,11 @@ export async function POST(request: NextRequest) {
 
     if (cErr || !criterion) return NextResponse.json({ error: 'Configured criterion not found' }, { status: 400 })
 
-    const ignField: string = event.external_api_ign_field || 'IGN'
+    const ignField: string = event.external_api_ign_field || 'Display Name'
     const maxScore: number = criterion.max_score ?? 1
 
     // Fetch all players for the event
-    const { data: allPlayers, error: pErr } = await supabase
+    const { data: allPlayers, error: pErr } = await db
       .from('players')
       .select('id, field_values')
       .eq('event_id', event_id)
@@ -116,7 +117,7 @@ export async function POST(request: NextRequest) {
 
       const score = Number(voteCount) * maxScore
 
-      await supabase.from('scores').upsert(
+      await db.from('scores').upsert(
         {
           player_id: player.id,
           criterion_id: criterion.id,
@@ -131,36 +132,13 @@ export async function POST(request: NextRequest) {
     }
 
     // Broadcast score updates so connected score-entry clients update live
-    if (broadcastQueue.length > 0) {
-      await new Promise<void>((resolve) => {
-        const channelName = `scores:${event_id}:${event.external_api_round_id}`
-        const ch = supabase.channel(channelName)
-        let resolved = false
-        const done = () => {
-          if (resolved) return
-          resolved = true
-          supabase.removeChannel(ch).catch(() => {})
-          resolve()
-        }
-        const timeout = setTimeout(done, 4000)
-        ch.subscribe(async (status) => {
-          if (status !== 'SUBSCRIBED') return
-          clearTimeout(timeout)
-          for (const u of broadcastQueue) {
-            await ch.send({
-              type: 'broadcast',
-              event: 'SCORE_UPDATE',
-              payload: {
-                type: 'SCORE_UPDATE',
-                player_id: u.player_id,
-                criterion_id: criterion.id,
-                score: u.score,
-                updated_by: 'external_api',
-              },
-            })
-          }
-          done()
-        })
+    for (const u of broadcastQueue) {
+      hub.broadcast(`scores:${event_id}:${event.external_api_round_id}`, 'SCORE_UPDATE', {
+        type: 'SCORE_UPDATE',
+        player_id: u.player_id,
+        criterion_id: criterion.id,
+        score: u.score,
+        updated_by: 'external_api',
       })
     }
 

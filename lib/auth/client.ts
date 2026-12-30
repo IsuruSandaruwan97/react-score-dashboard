@@ -1,5 +1,4 @@
 import { createAuthClient } from 'better-auth/react'
 
-export const authClient = createAuthClient({
-  baseURL: process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000',
-})
+// Uses the current origin, so one Docker image works on any domain.
+export const authClient = createAuthClient()

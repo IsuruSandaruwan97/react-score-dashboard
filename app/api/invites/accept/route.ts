@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createServiceClient } from '@/lib/supabase/server'
+import { auth } from '@/lib/auth'
+import { getDb } from '@/lib/db'
 
 export async function POST(request: NextRequest) {
   try {
@@ -12,9 +13,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Token and password are required' }, { status: 400 })
     }
 
-    const supabase = createServiceClient()
+    if (password.length < 8) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters.' }, { status: 400 })
+    }
 
-    const { data: invite, error: fetchError } = await supabase
+    const db = getDb()
+
+    const { data: invite, error: fetchError } = await db
       .from('admin_invites')
       .select('*')
       .eq('token', token)
@@ -30,7 +35,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Guard against race: check if email was already registered
-    const { data: existingUser } = await supabase
+    const { data: existingUser } = await db
       .from('user')
       .select('id')
       .eq('email', invite.email)
@@ -43,38 +48,25 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Call the Better Auth HTTP endpoint directly so it has full request context.
-    // Origin header is required by Better Auth's CSRF check — without it the
-    // request is rejected with "Missing or null Origin".
-    const origin = process.env.BETTER_AUTH_URL
-      ?? process.env.NEXT_PUBLIC_APP_URL
-      ?? request.nextUrl.origin
-
-    const signUpRes = await fetch(`${origin}/api/auth/sign-up/email`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Origin': origin,
-      },
-      body: JSON.stringify({
-        name: invite.full_name,
-        email: invite.email,
-        password,
-      }),
+    // Public sign-up is disabled, so create the account through Better Auth's own adapter.
+    // The invite link was sent to this address, which verifies the email.
+    const ctx = await auth.$context
+    const hash = await ctx.password.hash(password)
+    const user = await ctx.internalAdapter.createUser({
+      name: invite.full_name,
+      email: invite.email,
+      emailVerified: true,
+      role: invite.role,
+      is_active: true,
+    })
+    await ctx.internalAdapter.linkAccount({
+      userId: user.id,
+      providerId: 'credential',
+      accountId: user.id,
+      password: hash,
     })
 
-    if (!signUpRes.ok) {
-      const data = await signUpRes.json().catch(() => ({})) as { message?: string; error?: string }
-      const msg = data.message ?? data.error ?? 'Failed to create account'
-      return NextResponse.json({ error: msg }, { status: 400 })
-    }
-
-    // Set role if not default 'admin', and ensure is_active is true
-    if (invite.role !== 'admin') {
-      await supabase.from('user').update({ role: invite.role, is_active: true }).eq('email', invite.email)
-    }
-
-    await supabase
+    await db
       .from('admin_invites')
       .update({ accepted_at: new Date().toISOString() })
       .eq('id', invite.id)

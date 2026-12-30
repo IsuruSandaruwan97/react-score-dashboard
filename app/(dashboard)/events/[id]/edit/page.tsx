@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getDb } from '@/lib/db'
 import { requireSuperAdmin } from '@/lib/auth/server'
 import { EventCreateClient } from '@/components/events/EventCreateClient'
 
@@ -10,9 +10,9 @@ interface Props {
 export default async function EditEventPage({ params }: Props) {
   const { id } = await params
   const admin = await requireSuperAdmin()
-  const supabase = createServiceClient()
+  const db = getDb()
 
-  const { data: event } = await supabase
+  const { data: event } = await db
     .from('events')
     .select(`
       id, name, description, banner_color, is_enabled,

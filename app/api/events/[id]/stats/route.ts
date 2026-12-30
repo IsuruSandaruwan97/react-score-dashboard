@@ -1,19 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { headers } from 'next/headers'
-import { auth } from '@/lib/auth'
-import { createServiceClient } from '@/lib/supabase/server'
+import { getActiveSession } from '@/lib/auth/api'
+import { getDb } from '@/lib/db'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const reqHeaders = await headers()
-    const session = await auth.api.getSession({ headers: reqHeaders })
+    const session = await getActiveSession()
     if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { id: eventId } = await params
-    const supabase = createServiceClient()
+    const db = getDb()
 
     // Get all criteria for all rounds of this event
-    const { data: criteria, error: cErr } = await supabase
+    const { data: criteria, error: cErr } = await db
       .from('scoring_criteria')
       .select('id, rounds!inner(event_id)')
       .eq('rounds.event_id', eventId)
@@ -24,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const criterionIds = criteria.map((c: { id: string }) => c.id)
 
     // Fetch scores with player_id so we can sum per player
-    const { data: scoresData, error: sErr } = await supabase
+    const { data: scoresData, error: sErr } = await db
       .from('scores')
       .select('player_id, score')
       .in('criterion_id', criterionIds)

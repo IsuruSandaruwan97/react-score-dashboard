@@ -1,12 +1,13 @@
-import { createServiceClient } from "@/lib/supabase/server";
+import { getDb } from "@/lib/db";
+import { getCurrentEventName } from "@/lib/public-event";
 import type { StreamConfig } from "@/types";
 import { ScoreboardClient } from "./scoreboard/ScoreboardClient";
 import { WinnersClient } from "./winners/WinnersClient";
 import type { WinnerTheme } from "./winners/WinnersClient";
 
 export default async function RootPage() {
-  const supabase = createServiceClient();
-  const { data } = await supabase
+  const db = getDb();
+  const { data } = await db
     .from("site_config")
     .select(
       "scoreboard_theme, scoreboard_mode, scoreboard_start_iso, scoreboard_streams, scoreboard_created_at_ms, winners_confetti, winners_show_points, winners_event_id, winners_round_id, winners_count, site_name ",
@@ -21,15 +22,15 @@ export default async function RootPage() {
 
     const [leaderboardResult, eventResult] = await Promise.all([
       useRound
-        ? supabase.rpc("get_round_leaderboard", {
+        ? db.rpc("get_round_leaderboard", {
             p_round_id: data.winners_round_id,
             p_limit: 100,
           })
-        : supabase.rpc("get_event_leaderboard", {
+        : db.rpc("get_event_leaderboard", {
             p_event_id: data.winners_event_id,
             p_limit: 100,
           }),
-      supabase
+      db
         .from("events")
         .select("name")
         .eq("id", data.winners_event_id)
@@ -72,6 +73,7 @@ export default async function RootPage() {
 
   return (
     <ScoreboardClient
+      eventName={await getCurrentEventName()}
       initialTheme={data?.scoreboard_theme ?? "default"}
       initialMode={data?.scoreboard_mode ?? "auto"}
       initialStartISO={data?.scoreboard_start_iso ?? ""}
