@@ -32,7 +32,7 @@ An admin dashboard for running competitions and team events — multi-round scor
 
 ## Demo Login
 
-Set `SEED_DEMO=true` and choose a `DEMO_PASSWORD` (at least 8 characters), then deploy or run `pnpm db:migrate`. All demo accounts share that password.
+Set `SEED_DEMO=true` and choose a `DEMO_PASSWORD` (at least 8 characters `admin123 for demo accounts`), then deploy or run `pnpm db:migrate`. All demo accounts share that password.
 
 | Name | Email | Role | Status |
 |---|---|---|---|
